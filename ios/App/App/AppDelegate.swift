@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import AVFoundation
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,7 +8,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Play sound even when the silent switch is on (media app behaviour)
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {}
         return true
     }
 
@@ -40,5 +45,48 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                                           sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
         return config
+    }
+}
+
+
+// Main view controller: registers Waty's native plugins
+class WatyViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(WatyAudioPlugin())
+    }
+}
+
+// Extracts the audio track of a video file (e.g. iPhone .MOV) to M4A,
+// for videos whose audio the web view cannot decode directly.
+@objc(WatyAudioPlugin)
+public class WatyAudioPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "WatyAudioPlugin"
+    public let jsName = "WatyAudio"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func extract(_ call: CAPPluginCall) {
+        guard let p = call.getString("path"), let src = URL(string: p) else {
+            call.reject("missing path")
+            return
+        }
+        let asset = AVURLAsset(url: src)
+        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            call.reject("cannot create export session")
+            return
+        }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        ex.outputURL = out
+        ex.outputFileType = .m4a
+        ex.exportAsynchronously {
+            try? FileManager.default.removeItem(at: src)
+            if ex.status == .completed, let data = try? Data(contentsOf: out) {
+                try? FileManager.default.removeItem(at: out)
+                call.resolve(["data": data.base64EncodedString()])
+            } else {
+                call.reject(ex.error?.localizedDescription ?? "export failed")
+            }
+        }
     }
 }
