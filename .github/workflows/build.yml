@@ -64,6 +64,21 @@ jobs:
           name: WatyMobile-ios
           path: WatyMobile.ipa
 
+  webkit-audio:
+    name: Apple WebKit audio check
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright@1.49.1 && npx playwright install webkit
+      - name: Decode .MOV audio in WebKit
+        run: |
+          python3 -m http.server 8765 >/dev/null 2>&1 &
+          sleep 2
+          node tests/webkit-audio.mjs
+
   release:
     name: Publish download links
     needs: [android, ios]

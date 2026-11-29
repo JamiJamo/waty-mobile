@@ -405,7 +405,7 @@ const rdB=async(f,p,n)=>new Uint8Array(await f.slice(p,p+n).arrayBuffer());
 function boxKids(u,s,e){const r=[],dv=new DataView(u.buffer,u.byteOffset,u.byteLength);let p=s;while(p+8<=e){let z=dv.getUint32(p);const t=String.fromCharCode(u[p+4],u[p+5],u[p+6],u[p+7]);let h=8;if(z===1){z=dv.getUint32(p+8)*4294967296+dv.getUint32(p+12);h=16}else if(z===0)z=e-p;if(z<8)break;r.push({t,s:p,c:p+h,e:Math.min(e,p+z)});p+=z}return r}
 function boxPath(u,b,path){let cur=b;for(const t of path){const k=boxKids(u,cur.c,cur.e).find(x=>x.t===t);if(!k)return null;cur=k}return cur}
 const SFI=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
-async function aacFromMp4(file){
+async function aacFromMp4(file){let lastCodec='';
  let p=0,moov=null;const L=file.size;
  for(let n=0;n<64&&p+8<=L;n++){const h=await rdB(file,p,16),dv=new DataView(h.buffer);let z=dv.getUint32(0);const t=String.fromCharCode(h[4],h[5],h[6],h[7]);if(z===1)z=dv.getUint32(8)*4294967296+dv.getUint32(12);else if(z===0)z=L-p;if(z<8)break;if(t==='moov'){moov=await rdB(file,p,z);break}p+=z}
  if(!moov)throw new Error('no moov');
@@ -415,7 +415,7 @@ async function aacFromMp4(file){
   const hd=boxPath(u,tk,['mdia','hdlr']);if(!hd||String.fromCharCode(u[hd.c+8],u[hd.c+9],u[hd.c+10],u[hd.c+11])!=='soun')continue;
   const md=boxPath(u,tk,['mdia','mdhd']);const ts=u[md.c]===1?dv.getUint32(md.c+20):dv.getUint32(md.c+12);
   const stbl=boxPath(u,tk,['mdia','minf','stbl']);const sd=boxPath(u,stbl,['stsd']);const ent=sd.c+8;const fmt=String.fromCharCode(u[ent+4],u[ent+5],u[ent+6],u[ent+7]);
-  if(fmt!=='mp4a')throw new Error('codec '+fmt);const chEntry=dv.getUint16(ent+24);
+  if(fmt!=='mp4a'){lastCodec=fmt;continue}const chEntry=dv.getUint16(ent+24);
   let ei=-1;const entEnd=ent+dv.getUint32(ent);for(let i=ent+8;i<entEnd-4;i++)if(u[i]===101&&u[i+1]===115&&u[i+2]===100&&u[i+3]===115){ei=i-4;break}
   if(ei<0)throw new Error('no esds');let q=ei+12;const esEnd=ei+dv.getUint32(ei);
   const dlen=()=>{let n=0;for(let k=0;k<4;k++){const b=u[q++];n=(n<<7)|(b&127);if(!(b&128))break}return n};
@@ -434,7 +434,7 @@ async function aacFromMp4(file){
   let trim=0,pad=0;const el=boxPath(u,tk,['edts','elst']);if(el&&dv.getUint32(el.c+4)>0){const v1=u[el.c]===1;let k=el.c+8;let segDur=v1?dv.getUint32(k)*4294967296+dv.getUint32(k+4):dv.getUint32(k);let mt=v1?dv.getInt32(k+8)*4294967296+dv.getUint32(k+12):dv.getInt32(k+4);
    if(mt===-1&&dv.getUint32(el.c+4)>1){pad=segDur/mvTs;k+=v1?20:12;mt=v1?dv.getInt32(k+8)*4294967296+dv.getUint32(k+12):dv.getInt32(k+4)}if(mt>0)trim=mt/ts}
   return{buf:out.buffer,trim,pad}}
- throw new Error('no audio track')}
+ throw new Error(lastCodec?'codec '+lastCodec:'no audio track')}
 async function decodeVideoAudio(s){const errs=[];
  try{const r=await aacFromMp4(s.file);let b=await decode(r.buf);if(r.trim>0||r.pad>0){const sr=b.sampleRate,cut=Math.round(r.trim*sr),add=Math.round(r.pad*sr),n=Math.max(1,b.length-cut+add),nb=AC.createBuffer(b.numberOfChannels,n,sr);for(let c=0;c<b.numberOfChannels;c++)nb.getChannelData(c).set(b.getChannelData(c).subarray(cut,cut+n-add),add);b=nb}s.how='aac';return b}catch(e){errs.push('aac: '+(e&&e.message||e))}
  try{const b=await decode(await s.file.arrayBuffer());s.how='full';return b}catch(e){errs.push('full: '+(e&&(e.name||e.message)||e))}
@@ -900,7 +900,7 @@ const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('Wa
 async function nativeAudio(file){const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
-function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.4 · '+(isNative?Cap.getPlatform():'web')+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.4.1 · '+(isNative?Cap.getPlatform():'web')+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}
