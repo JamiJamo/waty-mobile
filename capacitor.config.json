@@ -1,0 +1,10 @@
+{
+  "appId": "com.waty.mobile",
+  "appName": "واتي موبيل",
+  "webDir": "www",
+  "backgroundColor": "#0B0620",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  },
+  "ios": { "contentInset": "never" }
+}

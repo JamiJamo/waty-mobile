@@ -1,0 +1,17 @@
+{
+  "name": "waty-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Waty Mobile - auto + manual reels editor",
+  "scripts": {},
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}
