@@ -1,0 +1,47 @@
+import { chromium } from 'playwright';
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const root = '/home/claude/waty-app/www';
+const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); r.end(d); }); }).listen(8123, '127.0.0.1');
+const b = await chromium.launch(); const pg = await b.newPage(); const errs = [];
+pg.on('pageerror', e => errs.push(e.message));
+let mode = 'none', calls = [];
+await pg.route(/workers\.dev|lic\.mostafadiaa/, async rt => { const body = rt.request().postDataJSON?.() || null; calls.push(rt.request().url() + ' ' + JSON.stringify(body));
+  if (mode === 'down') return rt.abort(); if (mode === 'relay' && rt.request().url().includes('workers.dev')) return rt.abort();
+  rt.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify({ status: mode === 'relay' ? 'pending' : mode, exp: 0, now: Date.now() }) }); });
+await pg.goto('http://127.0.0.1:8123/index.html'); await pg.waitForTimeout(1500);
+console.log('state0', await pg.evaluate(() => JSON.stringify(WATY.lic.state()) + ' ' + WATY.lic.machine() + ' | ' + WATY.licDiag()));
+// token verify with a test key
+const r = await pg.evaluate(async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const b64u = u => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const mk = async pl => { const p = b64u(new TextEncoder().encode(JSON.stringify(pl))); const s = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, new TextEncoder().encode(p)); return p + '.' + b64u(s); };
+  const m = WATY.lic.machine(), now = Date.now(), out = {};
+  const good = await mk({ m, s: 'active', iat: now, exp: now + 30 * 864e5 });
+  out.good = !!(await WATY.lic._readToken(good, kp.publicKey));
+  out.tamper = !!(await WATY.lic._readToken(good.replace(/^./, c => c === 'e' ? 'f' : 'e'), kp.publicKey));
+  out.realKeyRejectsTest = !!(await WATY.lic._readToken(good));
+  const ev = async pl => { WATY.lic._setPL(pl); return WATY.lic._evaluate().ok + '/' + WATY.lic._evaluate().why; };
+  out.active = await ev({ m, s: 'active', iat: now, exp: now + 864e5 * 30 });
+  out.trialOver = await ev({ m, s: 'trial', iat: now - 4 * 864e5, exp: now - 1 });
+  out.expired = await ev({ m, s: 'active', iat: now - 864e5, exp: now - 1 });
+  out.offline = await ev({ m, s: 'active', iat: now - 4 * 864e5, exp: now + 864e5 * 30 });
+  out.clock = await ev({ m, s: 'active', iat: now + 5 * 3600e3, exp: now + 864e5 * 30 });
+  out.otherDev = await ev({ m: 'AAAA-BBBB-CCCC-DDDD', s: 'active', iat: now, exp: now + 864e5 });
+  WATY.lic._setPL(null); return JSON.stringify(out);
+});
+console.log('verify', r);
+// settings UI flow
+await pg.evaluate(() => document.querySelector('[data-a="settings"]')?.click()); await pg.waitForTimeout(500);
+const has = await pg.$('[data-lic-root]'); console.log('settings card', !!has);
+await pg.fill('[data-lic-in=name]', 'Test'); await pg.fill('[data-lic-in=phone]', '01000000000');
+mode='pending'; await pg.click('[data-lic=req]'); await pg.waitForTimeout(800);
+console.log('after req', await pg.evaluate(() => WATY.lic.state().why + ' | ' + document.querySelector('[data-lic-root] .lic-msg').textContent));
+mode = 'relay'; await pg.click('[data-lic=check]'); await pg.waitForTimeout(1500);
+console.log('relay', await pg.evaluate(() => WATY.licDiag()));
+mode = 'down'; await pg.click('[data-lic=check]'); await pg.waitForTimeout(2500);
+console.log('down', await pg.evaluate(() => document.querySelector('[data-lic-note]')?.textContent));
+mode = 'revoked'; await pg.click('[data-lic=check]'); await pg.waitForTimeout(800);
+console.log('revoked', await pg.evaluate(() => WATY.lic.state().why + ' ok=' + WATY.lic.ok()));
+await pg.screenshot({ path: '/tmp/lic.png' });
+console.log('calls', calls.length, calls[0]); console.log('errs', errs);
+await b.close(); srv.close();

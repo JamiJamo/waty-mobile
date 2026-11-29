@@ -53,6 +53,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 class WatyViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(WatyAudioPlugin())
+        bridge?.registerPluginInstance(WatyDevicePlugin())
     }
 }
 
@@ -87,6 +88,49 @@ public class WatyAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             } else {
                 call.reject(ex.error?.localizedDescription ?? "export failed")
             }
+        }
+    }
+}
+
+// A device id kept in the Keychain, so it survives reinstalling the app
+// (used for the subscription device code).
+@objc(WatyDevicePlugin)
+public class WatyDevicePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "WatyDevicePlugin"
+    public let jsName = "WatyDevice"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "id", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func id(_ call: CAPPluginCall) {
+        let service = "com.waty.mobile.device"
+        let account = "device-id"
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var out: AnyObject?
+        if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+           let data = out as? Data, let s = String(data: data, encoding: .utf8), !s.isEmpty {
+            call.resolve(["id": s, "isNew": false])
+            return
+        }
+        let s = UUID().uuidString.lowercased()
+        let add: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: Data(s.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let st = SecItemAdd(add as CFDictionary, nil)
+        if st == errSecSuccess {
+            call.resolve(["id": s, "isNew": true])
+        } else {
+            call.reject("keychain error \(st)")
         }
     }
 }
