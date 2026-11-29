@@ -77,7 +77,7 @@ W.ensureFont = name => {
   if (FONTS_AR.includes(name) || FONTS_EN.includes(name)) {
     loaded.add(name); const l = document.createElement('link'); l.rel = 'stylesheet';
     l.href = 'https://fonts.googleapis.com/css2?family=' + name.replace(/ /g, '+') + '&display=swap'; document.head.appendChild(l);
-    return new Promise(r => { const done = () => document.fonts.load('40px "' + name + '"').then(() => { W.need(); r(); }, r); l.onload = done; l.onerror = r; setTimeout(r, 5000); });
+    return new Promise(r => { const done = () => Promise.all([document.fonts.load('400 40px "' + name + '"', 'واتي Waty'), document.fonts.load('900 40px "' + name + '"', 'واتي Waty')]).then(() => { W.need(); r(); }, r); l.onload = done; l.onerror = r; setTimeout(r, 6000); });
   }
   return Promise.resolve();
 };
@@ -94,6 +94,8 @@ async function loadSiteFonts(force) {
   } catch (e) { return -1; }
 }
 loadSavedFonts(); setTimeout(() => loadSiteFonts(), 1500);
+try { document.fonts.addEventListener('loadingdone', () => { S.layers.forEach(l => { l._k = null; l._sk = null; }); W.need(); }); } catch (e) {}
+S.layers.forEach(l => W.ensureFont(l.font));
 W.fontPicker = (cur, onPick, forCaps) => {
   [...FONTS_AR, ...FONTS_EN].forEach(n => W.ensureFont(n));
   const row = n => '<button class="fontrow' + (n === cur ? ' on' : '') + '" data-font="' + esc(n) + '" style="font-family:\'' + esc(n) + '\',Cairo"><span>واتي Waty</span><small>' + esc(n) + '</small></button>';
@@ -159,7 +161,7 @@ L.STYLE.text = l => { W.hist();
       W.need(); });
   }); };
 // opacity support for text
-const _dt = L.RENDER.text; L.RENDER.text = (ctx, l, Wd, Hd, t, box) => { ctx.globalAlpha = l.op ?? 1; _dt(ctx, l, Wd, Hd, t, box); };
+
 L.EDIT.default = L.EDIT.text;
 
 /* ---------- EN strings ---------- */

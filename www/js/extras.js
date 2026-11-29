@@ -66,7 +66,7 @@ function render3D(l, px) {
   const m = mk(4, 4).getContext('2d'); m.font = L.fontStr(l, px); const lines = String(l.text || ' ').split('\n'); const lh = px * 1.15;
   const tw = Math.max(...lines.map(s => m.measureText(s).width)) + px * (l.sw * 2 + .2), th = lh * lines.length + px * (l.sw * 2 + .3);
   const face = mk(tw, th), fg = face.getContext('2d'); fg.font = L.fontStr(l, px); fg.textAlign = 'center'; fg.textBaseline = 'middle'; fg.lineJoin = 'round';
-  lines.forEach((s, i) => { const y = th / 2 + (i - (lines.length - 1) / 2) * lh; if (l.sw > 0) { fg.lineWidth = l.sw * px * 2; fg.strokeStyle = l.stroke; fg.strokeText(s, tw / 2, y); } fg.fillStyle = faceFill(fg, l, th); fg.fillText(s, tw / 2, y); });
+  lines.forEach((s, i) => { fg.direction = AR.test(s) ? 'rtl' : 'ltr'; const y = th / 2 + (i - (lines.length - 1) / 2) * lh; if (l.sw > 0) { fg.lineWidth = l.sw * px * 2; fg.strokeStyle = l.stroke; fg.strokeText(s, tw / 2, y); } fg.fillStyle = faceFill(fg, l, th); fg.fillText(s, tw / 2, y); });
   if (l.bevel) { fg.globalCompositeOperation = 'source-atop'; const gl = fg.createLinearGradient(0, 0, 0, th); gl.addColorStop(0, 'rgba(255,255,255,.55)'); gl.addColorStop(.42, 'rgba(255,255,255,.08)'); gl.addColorStop(.5, 'rgba(0,0,0,0)'); gl.addColorStop(1, 'rgba(0,0,0,.18)'); fg.fillStyle = gl; fg.fillRect(0, 0, tw, th); fg.globalCompositeOperation = 'source-over'; }
   const wf = warp(face, l.shape, l.amt || .15);
   const dpx = Math.round(l.depth * px), ax = Math.cos(l.ang * D2R), ay = Math.sin(l.ang * D2R);
@@ -113,7 +113,7 @@ function kinWords(l) {
 }
 L.RENDER.kin = (ctx, l, Wd, Hd, t, box) => {
   const words = kinWords(l); if (!words.length) return; const cx = l.x * Wd, cy = l.y * Hd; const maxW = Wd * .86 * l.scale; const base = l.size * Wd * l.scale;
-  ctx.translate(cx, cy); ctx.rotate(l.rot || 0); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.translate(cx, cy); ctx.rotate(l.rot || 0); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.direction = AR.test(l.text || '') ? 'rtl' : 'ltr';
   const outA = clamp((l.start + l.dur - t) / .3, 0, 1); ctx.globalAlpha *= outA;
   const vis = words.filter(x => x.t <= t); const cur = vis.length - 1; const fx = q => L.eb(clamp(q, 0, 1));
   const paint = (w, px, acc) => { const sty = { color: acc ? l.c2 : l.c1, stroke: l.stroke || '#000', sw: l.sw ?? .08, shadow: 1, glow: '' }; ctx.font = L.fontStr(l, px); if (l.box && acc) { const tw = ctx.measureText(w).width; ctx.fillStyle = l.c3 || '#7B2FF7'; L.rr(ctx, -tw / 2 - px * .18, -px * .62, tw + px * .36, px * 1.24, px * .16); ctx.fill(); sty.color = '#fff'; } L.paintText(ctx, sty, w, px, null); };
@@ -170,7 +170,7 @@ function pathPts(l, Wd) {
     } pts.push([x, y]); }
   return pts;
 }
-function strip(l, px) { const key = [l.text, l.font, Math.round(px), l.color, l.stroke, l.sw, l.glow].join('|'); if (l._sk === key) return l._s; const m = mk(4, 4).getContext('2d'); m.font = L.fontStr(l, px); const tw = m.measureText(l.text || ' ').width + px * .4, th = px * 1.6; const c = mk(tw, th), g = c.getContext('2d'); g.font = L.fontStr(l, px); g.textAlign = 'center'; g.textBaseline = 'middle'; g.translate(tw / 2, th / 2); L.paintText(g, l, l.text || ' ', px, null); l._sk = key; l._s = c; return c; }
+function strip(l, px) { const key = [l.text, l.font, Math.round(px), l.color, l.stroke, l.sw, l.glow].join('|'); if (l._sk === key) return l._s; const m = mk(4, 4).getContext('2d'); m.font = L.fontStr(l, px); const tw = m.measureText(l.text || ' ').width + px * .4, th = px * 1.6; const c = mk(tw, th), g = c.getContext('2d'); g.font = L.fontStr(l, px); g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = AR.test(l.text || '') ? 'rtl' : 'ltr'; g.translate(tw / 2, th / 2); L.paintText(g, l, l.text || ' ', px, null); l._sk = key; l._s = c; return c; }
 L.RENDER.path = (ctx, l, Wd, Hd, t, box) => {
   const px = l.size * Wd * l.scale, img = strip(l, px), pts = pathPts(l, Wd); const cx = l.x * Wd, cy = l.y * Hd;
   const seg = [0]; for (let i = 1; i < pts.length; i++) seg.push(seg[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const total = seg[seg.length - 1] || 1;
@@ -228,7 +228,7 @@ L.RENDER.flag = (ctx, l, Wd, Hd, t, box) => {
     ctx.shadowColor = 'transparent'; if (l.style !== 'heart') { ctx.lineWidth = r * .1; ctx.strokeStyle = l.border || '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke(); }
   }
   ctx.shadowColor = 'transparent';
-  if (l.label) { const px = w * .16; ctx.font = L.fontStr(l, px); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; L.paintText(ctx, { color: '#fff', stroke: '#000', sw: .14 }, cname(l.cc), px, null); }
+  if (l.label) { const px = w * .16; const nm = cname(l.cc); const below = l.style === 'wave' || l.style === 'flat' ? h / 2 + h * (l.amt ?? .08) + px * .2 : Math.min(w, h * 1.2) * .5 + px * .25; ctx.save(); ctx.translate(0, below + px * .55); ctx.font = L.fontStr(l, px); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = AR.test(nm) ? 'rtl' : 'ltr'; L.paintText(ctx, { color: '#fff', stroke: '#000', sw: .14 }, nm, px, null); ctx.restore(); }
   box.push({ id: l.id, cx, cy, w: w * 1.05, h: h * 1.2 + (l.label ? w * .2 : 0), rot: l.rot || 0 });
 };
 L.EDIT.flag = l => { W.hist(); let q = '';

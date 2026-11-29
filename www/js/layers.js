@@ -161,19 +161,24 @@ function drawText(ctx, L, Wd, Hd, t, box) {
   const lay = units(ctx, L, px, L.text || (W.LANG === 'en' ? 'Your text' : 'اكتب هنا'));
   const st = animState(L, t); const A = st.id ? ANIMS[st.id] : null; const lp = (L.anim || {}).loop || 'none';
   const cx = L.x * Wd, cy = L.y * Hd;
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(L.rot || 0);
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(L.rot || 0); ctx.direction = AR.test(L.text || '') ? 'rtl' : 'ltr';
   const n = lay.u.length; const tl = st.lt;
   // whole-block effects
   let blockFx = {}; if (A) { const q0 = st.q; blockFx = A[4](q0, 0, 1, lay) || {}; }
-  if (L.bg) { const pad = px * .28; const bw = lay.w + pad * 2, bh = lay.h + pad * .8; let k = 1; if (A && blockFx.box !== undefined) k = blockFx.box; ctx.globalAlpha = (L.bga ?? .7) * (A && blockFx.a !== undefined && A[3] === 0 ? blockFx.a : 1); ctx.fillStyle = L.bgc || '#000'; rr(ctx, -bw / 2, -bh / 2, bw * (st.phase === 'hold' ? 1 : (blockFx.box !== undefined ? k : 1)), bh, px * .2); ctx.fill(); ctx.globalAlpha = 1; }
+  const op = L.op ?? 1;
+  if (L.bg) { const pad = px * .28; const bw = lay.w + pad * 2, bh = lay.h + pad * .8; const bf = A ? blockFx : {}; ctx.save();
+    let ba = bf.a ?? 1; if (A && (A[0] === 'type' || A[0] === 'cursor' || A[0] === 'flicker' || A[0] === 'neon' || A[0] === 'glitch')) ba = Math.min(1, st.q * 3);
+    ctx.translate((bf.x || 0) * px, (bf.y || 0) * px); if (bf.r) ctx.rotate(bf.r); if (bf.kx) ctx.transform(1, 0, bf.kx, 1, 0, 0); const bs = bf.s ?? 1; ctx.scale(bs * (bf.sx ?? 1), bs * (bf.sy ?? 1));
+    let wk = 1; if (bf.box !== undefined) wk = bf.box; if (bf.clipx !== undefined) wk = bf.clipx; if (bf.hl !== undefined) wk = bf.hl;
+    ctx.globalAlpha = op * (L.bga ?? .7) * clamp(ba, 0, 1); ctx.fillStyle = L.bgc || '#000'; rr(ctx, -bw / 2, -bh / 2, bw * clamp(wk, 0.001, 1), bh, px * .2); ctx.fill(); ctx.restore(); }
   if (A && blockFx.hl !== undefined) { const pad = px * .2; ctx.fillStyle = L.hlc || '#7B2FF7'; rr(ctx, -lay.w / 2 - pad, -lay.h / 2, (lay.w + pad * 2) * blockFx.hl, lay.h, px * .15); ctx.fill(); }
   if (A && blockFx.box !== undefined && !L.bg) { const q = blockFx.box; const bw = lay.w + px * .3; const x0 = -bw / 2; const cover = q < .5 ? q * 2 : 1, off = q < .5 ? 0 : (q - .5) * 2; ctx.fillStyle = L.hlc || '#FFB800'; ctx.fillRect(x0 + bw * off, -lay.h / 2, bw * (cover - off), lay.h); if (q < .5) { ctx.restore(); box.push(boxOf(L, cx, cy, lay)); return; } }
   if (A && blockFx.half !== undefined && st.phase !== 'hold') {
     const h = blockFx.half * lay.h * 1.2;
-    for (const part of [-1, 1]) { ctx.save(); ctx.beginPath(); ctx.rect(-lay.w, part < 0 ? -lay.h : 0, lay.w * 2, lay.h); ctx.clip(); ctx.translate(part * -h * 0, part * h); drawUnits(ctx, L, lay, px, null, tl, lp); ctx.restore(); }
+    for (const part of [-1, 1]) { ctx.save(); ctx.beginPath(); ctx.rect(-lay.w, part < 0 ? -lay.h : 0, lay.w * 2, lay.h); ctx.clip(); ctx.translate(0, part * h); drawUnits(ctx, L, lay, px, null, tl, lp, null, op); ctx.restore(); }
     ctx.restore(); box.push(boxOf(L, cx, cy, lay)); return;
   }
-  drawUnits(ctx, L, lay, px, A ? st : null, tl, lp, A);
+  drawUnits(ctx, L, lay, px, A ? st : null, tl, lp, A, op);
   if (A && blockFx.ul !== undefined) { ctx.fillStyle = L.hlc || '#FFB800'; ctx.fillRect(-lay.w / 2, lay.h / 2 + px * .05, lay.w * blockFx.ul, px * .09); }
   if (A && st.id === 'cursor' && st.phase === 'in') { /* caret drawn in drawUnits */ }
   ctx.restore();
@@ -182,7 +187,7 @@ function drawText(ctx, L, Wd, Hd, t, box) {
 function boxOf(L, cx, cy, lay) { return { id: L.id, cx, cy, w: lay.w + 20, h: lay.h + 10, rot: L.rot || 0 }; }
 function rr(ctx, x, y, w, h, r) { r = Math.min(r, Math.abs(w) / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
-function drawUnits(ctx, L, lay, px, st, tl, lp, A) {
+function drawUnits(ctx, L, lay, px, st, tl, lp, A, op) { op = op ?? 1;
   const n = lay.u.length; let lastVisible = null;
   for (const u of lay.u) {
     let f = {};
@@ -200,7 +205,7 @@ function drawUnits(ctx, L, lay, px, st, tl, lp, A) {
     if (a <= 0.001) continue;
     ctx.save(); ctx.translate(x, y + (f.oy || 0) * px * 0); if (f.oy) { ctx.translate(0, f.oy * px); }
     ctx.rotate(r); if (f.kx) ctx.transform(1, 0, f.kx, 1, 0, 0); ctx.scale(s * sx, s * sy); if (f.oy) ctx.translate(0, -f.oy * px);
-    ctx.globalAlpha = clamp(a, 0, 1);
+    ctx.globalAlpha = op * clamp(a, 0, 1);
     if (f.b) ctx.filter = 'blur(' + f.b.toFixed(1) + 'px)';
     if (f.clip !== undefined) { ctx.beginPath(); ctx.rect(-u.w, -px * .7 + px * 1.4 * f.clip[1], u.w * 2, px * 1.4); ctx.clip(); }
     if (f.clipx !== undefined) { ctx.beginPath(); ctx.rect(-u.w / 2 - 2, -px, (u.w + 4) * f.clipx, px * 2); ctx.clip(); }
