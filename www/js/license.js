@@ -6,8 +6,8 @@
 (() => {
   'use strict';
   const W = window.WATY; if (!W) return;
-  const ENFORCE = false;
-  const APPVER = '1.6.0';
+  const ENFORCE = true;
+  const APPVER = '1.6.1';
   const SERVER = 'https://waty-license.mostafajamica.workers.dev';
   const RELAYS = ['https://lic.mostafadiaa.com'];
   const WHATSAPP = '201022114168';
@@ -55,7 +55,48 @@
   const useServer = x => { ACTIVE = x; try { localStorage.setItem(SRVKEY, x); } catch (e) { /* ignore */ } };
 
   /* ---------- crypto ---------- */
-  const SUBTLE = window.crypto && window.crypto.subtle;
+  const SUBTLE_NATIVE = window.crypto && window.crypto.subtle;
+  /* ---- pure-JS fallbacks (some phone web views hide crypto.subtle): SHA-256 + ECDSA P-256 verify ---- */
+  const K256 = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+  function sha256js(msg) {
+    const l = msg.length, nb = ((l + 9 + 63) >> 6) << 6, m = new Uint8Array(nb); m.set(msg); m[l] = 0x80;
+    const dv = new DataView(m.buffer); dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+    const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), w = new Uint32Array(64);
+    const rr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const a = w[i - 15], b = w[i - 2]; w[i] = (w[i - 16] + (rr(a, 7) ^ rr(a, 18) ^ (a >>> 3)) + w[i - 7] + (rr(b, 17) ^ rr(b, 19) ^ (b >>> 10))) >>> 0; }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) { const t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) >>> 0, t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0; h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0; }
+      H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    const out = new Uint8Array(32), ov = new DataView(out.buffer); for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i]); return out;
+  }
+  const HAS_BIG = typeof BigInt === 'function';
+  function ecdsaVerifyJs(pub65, sig64, msg) {
+    const B = x => BigInt(x), big = u => { let v = B(0); for (const b of u) v = (v << B(8)) | B(b); return v; };
+    const P = B('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'), N = B('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+    const Gx = B('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), Gy = B('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5');
+    const mod = (a, m) => { a %= m; return a < B(0) ? a + m : a; };
+    const inv = (a, m) => { let r0 = mod(a, m), r1 = m, s0 = B(1), s1 = B(0); while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return mod(s0, m); };
+    const O = () => [B(0), B(1), B(0)];
+    const dbl = ([X, Y, Z]) => { if (!Z || !Y) return O(); const d = mod(Y * Y, P), z2 = mod(Z * Z, P), m = mod(B(3) * (X - z2) * (X + z2), P), s4 = mod(B(4) * X * d, P), X3 = mod(m * m - B(2) * s4, P); return [X3, mod(m * (s4 - X3) - B(8) * d * d, P), mod(B(2) * Y * Z, P)]; };
+    const add = (p1, p2) => { if (!p1[2]) return p2; if (!p2[2]) return p1; const z1 = mod(p1[2] * p1[2], P), z2 = mod(p2[2] * p2[2], P), u1 = mod(p1[0] * z2, P), u2 = mod(p2[0] * z1, P), s1 = mod(p1[1] * z2 * p2[2], P), s2 = mod(p2[1] * z1 * p1[2], P);
+      if (u1 === u2) return s1 === s2 ? dbl(p1) : O(); const h = mod(u2 - u1, P), r = mod(s2 - s1, P), h2 = mod(h * h, P), h3 = mod(h2 * h, P), v = mod(u1 * h2, P), X3 = mod(r * r - h3 - B(2) * v, P); return [X3, mod(r * (v - X3) - s1 * h3, P), mod(h * p1[2] * p2[2], P)]; };
+    const mul2 = (a, A, b, Bp) => { let R = O(); const AB = add(A, Bp); for (let i = 255; i >= 0; i--) { R = dbl(R); const x = (a >> B(i)) & B(1), y = (b >> B(i)) & B(1); if (x && y) R = add(R, AB); else if (x) R = add(R, A); else if (y) R = add(R, Bp); } return R; };
+    if (pub65.length !== 65 || pub65[0] !== 4) return false;
+    const r = big(sig64.subarray(0, 32)), s2 = big(sig64.subarray(32)); if (!r || !s2 || r >= N || s2 >= N) return false;
+    const e = big(sha256js(msg)), w = inv(s2, N), Q = [big(pub65.subarray(1, 33)), big(pub65.subarray(33)), B(1)];
+    const X = mul2(mod(e * w, N), [Gx, Gy, B(1)], mod(r * w, N), Q); if (!X[2]) return false;
+    const zi = inv(X[2], P); return mod(mod(X[0] * zi * zi, P), N) === r;
+  }
+  const SUBTLE = SUBTLE_NATIVE || (HAS_BIG ? {
+    js: true,
+    digest: async (alg, data) => sha256js(new Uint8Array(data)).buffer,
+    importKey: async (fmt, der) => ({ pub: new Uint8Array(der).slice(-65) }),
+    verify: async (alg, key, sig, data) => ecdsaVerifyJs(key.pub, new Uint8Array(sig), new Uint8Array(data))
+  } : null);
+
   const b64u = s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   let PUBKEY = null;
   async function pubKey() { if (!PUBKEY) PUBKEY = await SUBTLE.importKey('spki', b64u(PUB_B64), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); return PUBKEY; }
@@ -77,10 +118,14 @@
     if (MACHINE !== null) return MACHINE;
     let raw = '';
     try {
-      if (platform === 'ios') { const r = await W.NP('WatyDevice', 'id', {}); raw = 'ios|' + r.id; }
-      else if (platform === 'android') { const r = await W.NP('Device', 'getId', {}); raw = 'android|' + r.identifier; }
+      const np = (pl, m) => Promise.race([W.NP(pl, m, {}), new Promise((_, rej) => setTimeout(() => rej(new Error(pl + ' timeout')), 5000))]);
+      if (platform === 'ios') {
+        try { const r = await np('WatyDevice', 'id'); if (r && r.id) raw = 'ios|' + r.id; } catch (e) { MID_ERR = 'keychain: ' + String(e && e.message || e).slice(0, 80); }
+        if (!raw) { const r = await np('Device', 'getId'); if (r && r.identifier) raw = 'iosv|' + r.identifier; }
+      }
+      else if (platform === 'android') { const r = await np('Device', 'getId'); raw = 'android|' + r.identifier; }
       else { let id = localStorage.getItem('wm_web_id'); if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); localStorage.setItem('wm_web_id', id); } raw = 'web|' + id; }
-    } catch (e) { MID_ERR = String(e && e.message || e).slice(0, 120); }
+    } catch (e) { MID_ERR = (MID_ERR ? MID_ERR + ' | ' : '') + String(e && e.message || e).slice(0, 120); }
     if (!raw || /\|(undefined|null)?$/.test(raw) || !SUBTLE) { MACHINE = ''; return ''; }
     const h = (await sha256hex('waty-mobile|' + raw)).slice(0, 16).toUpperCase();
     MACHINE = h.replace(/(.{4})(?=.)/g, '$1-'); return MACHINE;
@@ -152,7 +197,7 @@
     const hideForm = why === 'pending' || why === 'offline' || why === 'clock' || STATE.ok;
     return (inSettings ? '' : '<img src="logo.png" alt=""><h2>' + tr('title') + '</h2>') +
       '<p class="lic-msg' + (why === 'pending' ? ' wait' : why === 'none' || STATE.ok ? '' : ' bad') + '">' + (STATE.ok ? '<span class="lic-badge" data-lic-badge></span>' : W.esc(tr(STR.ar[why] ? why : 'none'))) + '</p>' +
-      '<div class="lic-lbl">' + tr('code') + '</div><div class="lic-code"><b data-nt>' + W.esc(MACHINE || '—') + '</b><button class="btn ghost" style="width:auto;padding:0 14px;margin:0" data-lic="copy">' + tr('copy') + '</button></div>' +
+      (STATE.why === 'noid' && MID_ERR ? '<p class="note" dir="ltr" data-nt>' + W.esc(MID_ERR) + '</p>' : '') + '<div class="lic-lbl">' + tr('code') + '</div><div class="lic-code"><b data-nt>' + W.esc(MACHINE || '—') + '</b><button class="btn ghost" style="width:auto;padding:0 14px;margin:0" data-lic="copy">' + tr('copy') + '</button></div>' +
       (hideForm ? '' : '<input class="inp" data-lic-in="name" maxlength="60" placeholder="' + tr('name') + '" value="' + W.esc(STORE.name || '') + '"><input class="inp" data-lic-in="phone" maxlength="24" dir="ltr" inputmode="tel" placeholder="' + tr('phone') + '" value="' + W.esc(STORE.phone || '') + '"><button class="btn" data-lic="req">' + (known ? tr('req') : tr('reqTrial')) + '</button>') +
       '<button class="btn ghost" data-lic="check">' + tr('check') + '</button><button class="btn ghost" data-lic="wa">' + tr('wa') + '</button><p class="lic-note" data-lic-note></p>' +
       (inSettings && !ENFORCE ? '<p class="note">' + tr('testNote') + '</p>' : '');
@@ -172,7 +217,8 @@
     });
   }
   let ov = null;
-  function show() { if (!ov) { ov = document.createElement('div'); ov.className = 'lic-ov'; ov.addEventListener('click', e => { if (e.target.closest('[data-lic-close]')) hide(); }); ov.innerHTML = '<div class="lic-card"></div>'; document.getElementById('app').appendChild(ov); wireCard(ov, keep => { if (!keep) { const on = ov.classList.contains('on'); show(); if (!on) hide(); } paintBadge(); }); } ov.firstChild.innerHTML = cardHTML(false) + (ENFORCE ? '' : '<button class="btn ghost" data-lic-close>' + (W.LANG === 'en' ? 'Later' : 'بعدين') + '</button>'); ov.classList.add('on'); paintBadge(); }
+  const techFail = () => STATE.why === 'noid' || STATE.why === 'nocrypto';
+  function show() { if (!ov) { ov = document.createElement('div'); ov.className = 'lic-ov'; ov.addEventListener('click', e => { if (e.target.closest('[data-lic-close]')) hide(); }); ov.innerHTML = '<div class="lic-card"></div>'; document.getElementById('app').appendChild(ov); wireCard(ov, keep => { if (!keep) { const on = ov.classList.contains('on'); show(); if (!on) hide(); } paintBadge(); }); } ov.firstChild.innerHTML = cardHTML(false) + (ENFORCE && !techFail() ? '' : '<button class="btn ghost" data-lic-close>' + (W.LANG === 'en' ? 'Later' : 'بعدين') + '</button>'); ov.classList.add('on'); paintBadge(); }
   function hide() { if (ov) ov.classList.remove('on'); }
   function paintBadge() {
     let txt = '';
@@ -182,7 +228,7 @@
   }
   W.licSettings = () => '<div class="lbl">' + tr('sub') + '</div><div class="lic-set" data-lic-root>' + cardHTML(true) + '</div>';
   W.licWire = root => { const r = root.querySelector('[data-lic-root]'); if (!r) return; wireCard(r, keep => { if (!keep) r.innerHTML = cardHTML(true); paintBadge(); }); paintBadge(); };
-  W.licDiag = () => 'lic ' + (ENFORCE ? 'ON' : 'report') + ' ' + STATE.why + (STATE.pl ? '/' + STATE.pl.s : '') + ' · code ' + (MACHINE || 'none' + (MID_ERR ? ' (' + MID_ERR + ')' : '')) + ' · srv ' + ACTIVE.replace('https://', '') + ' · subtle ' + (SUBTLE ? 'yes' : 'NO') + (lastErr ? ' · licErr ' + lastErr : '');
+  W.licDiag = () => 'lic ' + (ENFORCE ? 'ON' : 'report') + ' ' + STATE.why + (STATE.pl ? '/' + STATE.pl.s : '') + ' · code ' + (MACHINE || 'none' + (MID_ERR ? ' (' + MID_ERR + ')' : '')) + ' · srv ' + ACTIVE.replace('https://', '') + ' · subtle ' + (SUBTLE ? (SUBTLE.js ? 'js' : 'yes') : 'NO') + (lastErr ? ' · licErr ' + lastErr : '');
 
   /* ---------- gate API ---------- */
   W.lic = { ok: () => ENFORCE ? refresh().ok : true, guard: () => { if (!ENFORCE) return true; const ok = refresh().ok; if (!ok) show(); return ok; }, state: () => STATE, machine: () => MACHINE, check: () => check('check'), _readToken: readToken, _evaluate: evaluate, _store: STORE, _setPL: p => { PL = p; } };
