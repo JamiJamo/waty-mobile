@@ -116,7 +116,7 @@
     return j;
   }
   async function post(path, body) {
-    body.ver = APPVER; const list = servers(); let last;
+    body.ver = APPVER; body.app = 'mobile'; body.platform = platform; const list = servers(); let last;
     for (let i = 0; i < list.length; i++) { try { const j = await postTo(list[i], path, body, i < list.length - 1 ? 9000 : 15000); useServer(list[i]); return j; } catch (e) { last = e; } }
     throw last || new Error('net');
   }
