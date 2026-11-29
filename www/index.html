@@ -386,7 +386,7 @@ async function addSource(file,role){
 function bufSource(buf,name,role){const s={id:nid(),name,kind:'audio',role,dur:buf.duration,abuf:buf,els:[],thumbs:{},ana:false};S.sources.push(s);return s}
 function decode(ab){return new Promise((res,rej)=>{const r=AC.decodeAudioData(ab,res,rej);if(r&&r.then)r.then(res,rej)})}
 function analyze(s){if(s.anaP)return s.anaP;s.anaP=(async()=>{if(s.kind!=='video'||!initAudio()){s.ana=false;return false}
- try{let b;try{b=await decode(await s.file.arrayBuffer())}catch(err){if(!WA)throw err;b=await decode(await nativeAudio(s.file))}const sr=b.sampleRate,L=b.length;const mono=AC.createBuffer(1,L,sr),m=mono.getChannelData(0);
+ try{const b=await decodeVideoAudio(s);const sr=b.sampleRate,L=b.length;const mono=AC.createBuffer(1,L,sr),m=mono.getChannelData(0);
   if(b.numberOfChannels<2)m.set(b.getChannelData(0));else{const c0=b.getChannelData(0),c1=b.getChannelData(1);for(let i=0;i<L;i++)m[i]=(c0[i]+c1[i])*.5}
   s.abuf=mono;const hop=Math.round(sr*.02),n=Math.floor(L/hop),db=new Float32Array(n),pk=new Float32Array(n);
   for(let i=0;i<n;i++){let sum=0,mx=0;const o=i*hop;for(let j=0;j<hop;j+=2){const v=m[o+j];sum+=v*v;const q=v<0?-v:v;if(q>mx)mx=q}db[i]=20*Math.log10(Math.sqrt(sum/(hop/2))+1e-7);pk[i]=mx}
@@ -399,6 +399,47 @@ function keeps(s,str,a0=0,b0=s.dur){const a=s.ana;if(!a||a.hi-a.lo<10)return[[a0
  const m=[];for(const r of runs){if(m.length&&r[0]-m[m.length-1][1]<cfg.min)m[m.length-1][1]=r[1];else m.push(r.slice())}
  const f=[];for(const r of m.filter(r=>r[1]-r[0]>.18)){const x=[Math.max(a0,r[0]-cfg.pad),Math.min(b0,r[1]+cfg.pad)];if(f.length&&x[0]<=f[f.length-1][1]+.02)f[f.length-1][1]=x[1];else f.push(x)}
  return f.length?f:[[a0,b0]]}
+
+/* ---------- audio extraction: pull AAC frames out of MP4/MOV (no full-file decode) ---------- */
+const rdB=async(f,p,n)=>new Uint8Array(await f.slice(p,p+n).arrayBuffer());
+function boxKids(u,s,e){const r=[],dv=new DataView(u.buffer,u.byteOffset,u.byteLength);let p=s;while(p+8<=e){let z=dv.getUint32(p);const t=String.fromCharCode(u[p+4],u[p+5],u[p+6],u[p+7]);let h=8;if(z===1){z=dv.getUint32(p+8)*4294967296+dv.getUint32(p+12);h=16}else if(z===0)z=e-p;if(z<8)break;r.push({t,s:p,c:p+h,e:Math.min(e,p+z)});p+=z}return r}
+function boxPath(u,b,path){let cur=b;for(const t of path){const k=boxKids(u,cur.c,cur.e).find(x=>x.t===t);if(!k)return null;cur=k}return cur}
+const SFI=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+async function aacFromMp4(file){
+ let p=0,moov=null;const L=file.size;
+ for(let n=0;n<64&&p+8<=L;n++){const h=await rdB(file,p,16),dv=new DataView(h.buffer);let z=dv.getUint32(0);const t=String.fromCharCode(h[4],h[5],h[6],h[7]);if(z===1)z=dv.getUint32(8)*4294967296+dv.getUint32(12);else if(z===0)z=L-p;if(z<8)break;if(t==='moov'){moov=await rdB(file,p,z);break}p+=z}
+ if(!moov)throw new Error('no moov');
+ const u=moov,dv=new DataView(u.buffer),root={c:8,e:u.length};
+ const mvhd=boxPath(u,root,['mvhd']);const mvTs=mvhd?(u[mvhd.c]===1?dv.getUint32(mvhd.c+20):dv.getUint32(mvhd.c+12)):1000;
+ for(const tk of boxKids(u,8,u.length).filter(x=>x.t==='trak')){
+  const hd=boxPath(u,tk,['mdia','hdlr']);if(!hd||String.fromCharCode(u[hd.c+8],u[hd.c+9],u[hd.c+10],u[hd.c+11])!=='soun')continue;
+  const md=boxPath(u,tk,['mdia','mdhd']);const ts=u[md.c]===1?dv.getUint32(md.c+20):dv.getUint32(md.c+12);
+  const stbl=boxPath(u,tk,['mdia','minf','stbl']);const sd=boxPath(u,stbl,['stsd']);const ent=sd.c+8;const fmt=String.fromCharCode(u[ent+4],u[ent+5],u[ent+6],u[ent+7]);
+  if(fmt!=='mp4a')throw new Error('codec '+fmt);const chEntry=dv.getUint16(ent+24);
+  let ei=-1;const entEnd=ent+dv.getUint32(ent);for(let i=ent+8;i<entEnd-4;i++)if(u[i]===101&&u[i+1]===115&&u[i+2]===100&&u[i+3]===115){ei=i-4;break}
+  if(ei<0)throw new Error('no esds');let q=ei+12;const esEnd=ei+dv.getUint32(ei);
+  const dlen=()=>{let n=0;for(let k=0;k<4;k++){const b=u[q++];n=(n<<7)|(b&127);if(!(b&128))break}return n};
+  let asc=null;while(q<esEnd){const tag=u[q++],len=dlen();if(tag===3){q+=2;const fl=u[q++];if(fl&128)q+=2;if(fl&64)q+=1+u[q];if(fl&32)q+=2}else if(tag===4){q+=13}else if(tag===5){asc=u.subarray(q,q+len);break}else q+=len}
+  if(!asc)throw new Error('no asc');
+  let aot=asc[0]>>3,bit=5;const gb=(n)=>{let v=0;for(let k=0;k<n;k++){v=(v<<1)|((asc[bit>>3]>>(7-(bit&7)))&1);bit++}return v};
+  if(aot===31)aot=32+gb(6);let sfi=gb(4);if(sfi===15){const fr=gb(24);sfi=SFI.indexOf(fr);if(sfi<0)throw new Error('rate '+fr)}let ch=gb(4);if(!ch)ch=Math.min(2,chEntry||2);
+  const prof=(aot>=1&&aot<=4?aot:2)-1;
+  const sz=boxPath(u,stbl,['stsz']);const fixed=dv.getUint32(sz.c+4),cnt=dv.getUint32(sz.c+8);const sizes=new Uint32Array(cnt);for(let i=0;i<cnt;i++)sizes[i]=fixed||dv.getUint32(sz.c+12+i*4);
+  const co=boxPath(u,stbl,['stco'])||boxPath(u,stbl,['co64']);const big=co.t==='co64';const nch=dv.getUint32(co.c+4);const offs=new Array(nch);for(let i=0;i<nch;i++)offs[i]=big?dv.getUint32(co.c+8+i*8)*4294967296+dv.getUint32(co.c+12+i*8):dv.getUint32(co.c+8+i*4);
+  const sc=boxPath(u,stbl,['stsc']);const ns=dv.getUint32(sc.c+4);const runs=[];for(let i=0;i<ns;i++)runs.push([dv.getUint32(sc.c+8+i*12),dv.getUint32(sc.c+12+i*12)]);
+  const so=new Float64Array(cnt);let si=0;for(let c=0;c<nch&&si<cnt;c++){let per=runs[0][1];for(const r of runs)if(r[0]<=c+1)per=r[1];let o=offs[c];for(let k=0;k<per&&si<cnt;k++){so[si]=o;o+=sizes[si];si++}}
+  let total=0;for(let i=0;i<cnt;i++)total+=sizes[i]+7;const out=new Uint8Array(total);let w=0,i=0;
+  while(i<cnt){let j=i,end=so[i]+sizes[i];while(j+1<cnt&&so[j+1]===end&&end-so[i]<4194304){j++;end=so[j]+sizes[j]}const blk=await rdB(file,so[i],end-so[i]);
+   for(let k=i;k<=j;k++){const n=sizes[k]+7,a=so[k]-so[i];out[w]=255;out[w+1]=241;out[w+2]=((prof&3)<<6)|((sfi&15)<<2)|((ch>>2)&1);out[w+3]=((ch&3)<<6)|((n>>11)&3);out[w+4]=(n>>3)&255;out[w+5]=((n&7)<<5)|31;out[w+6]=252;out.set(blk.subarray(a,a+sizes[k]),w+7);w+=n}i=j+1}
+  let trim=0,pad=0;const el=boxPath(u,tk,['edts','elst']);if(el&&dv.getUint32(el.c+4)>0){const v1=u[el.c]===1;let k=el.c+8;let segDur=v1?dv.getUint32(k)*4294967296+dv.getUint32(k+4):dv.getUint32(k);let mt=v1?dv.getInt32(k+8)*4294967296+dv.getUint32(k+12):dv.getInt32(k+4);
+   if(mt===-1&&dv.getUint32(el.c+4)>1){pad=segDur/mvTs;k+=v1?20:12;mt=v1?dv.getInt32(k+8)*4294967296+dv.getUint32(k+12):dv.getInt32(k+4)}if(mt>0)trim=mt/ts}
+  return{buf:out.buffer,trim,pad}}
+ throw new Error('no audio track')}
+async function decodeVideoAudio(s){const errs=[];
+ try{const r=await aacFromMp4(s.file);let b=await decode(r.buf);if(r.trim>0||r.pad>0){const sr=b.sampleRate,cut=Math.round(r.trim*sr),add=Math.round(r.pad*sr),n=Math.max(1,b.length-cut+add),nb=AC.createBuffer(b.numberOfChannels,n,sr);for(let c=0;c<b.numberOfChannels;c++)nb.getChannelData(c).set(b.getChannelData(c).subarray(cut,cut+n-add),add);b=nb}s.how='aac';return b}catch(e){errs.push('aac: '+(e&&e.message||e))}
+ try{const b=await decode(await s.file.arrayBuffer());s.how='full';return b}catch(e){errs.push('full: '+(e&&(e.name||e.message)||e))}
+ if(WA){try{const b=await decode(await nativeAudio(s.file));s.how='native';return b}catch(e){errs.push('native: '+(e&&e.message||e))}}
+ s.err=errs.join(' | ');throw new Error(s.err)}
 
 /* ---------- model ---------- */
 const mkClip=(s,a,b)=>({id:nid(),src:s.id,in:a,out:b,speed:1,tr:{type:'none',dur:.4},punch:false,fx:.5,vol:1});
@@ -652,7 +693,7 @@ function renderTL(){if(!$('#editor').classList.contains('on'))return;const pad=P
  drawWave();if(!S.playing&&!drag)setScroll();updUndo()}
 function drawWave(){const wc=$('#wave'),pps=S.pps,W=Math.max(1,S.dur*pps),sc=Math.min(1,6000/W);wc.style.left=PAD()+'px';wc.style.width=W+'px';wc.width=Math.max(1,Math.floor(W*sc));wc.height=60;const g=wc.getContext('2d');g.clearRect(0,0,wc.width,60);
  const col=getComputedStyle(root).getPropertyValue('--gr').trim()||'#2EE59D';g.fillStyle=col;
- for(const c of S.clips){const s=src(c.src);const a=s&&s.ana;const x0=c.s*pps*sc,x1=(c.s+c.d)*pps*sc;g.globalAlpha=.16;g.fillRect(x0+1,0,Math.max(0,x1-x0-2),60);g.globalAlpha=.95;if(!a)continue;
+ for(const c of S.clips){const s=src(c.src);const a=s&&s.ana;const x0=c.s*pps*sc,x1=(c.s+c.d)*pps*sc;if(s&&s.ana===false&&s.kind==='video'){g.globalAlpha=1;g.fillStyle='#ff5d7a';g.font='bold 22px Cairo,sans-serif';g.fillText((LANG==='en'?'No audio: ':'مفيش صوت: ')+(s.err||'').slice(0,80),x0+8,38);g.fillStyle=col;continue}g.globalAlpha=.16;g.fillRect(x0+1,0,Math.max(0,x1-x0-2),60);g.globalAlpha=.95;if(!a)continue;
   for(let x=x0+1;x<x1-1;x+=2.5){const t=c.in+((x-x0)/(x1-x0))*(c.out-c.in);const v=Math.min(1,(a.pk[Math.floor(t/a.hop)]||0)*1.7)*Math.min(1.4,c.vol);const hh=Math.max(1.5,v*52);g.fillRect(x,30-hh/2,1.5,hh)}}}
 tl.addEventListener('scroll',()=>{if(drag||S.exporting)return;if(Math.abs(tl.scrollLeft-progX)<1.5)return;progX=-1;if(S.playing)pause();seek(tl.scrollLeft/S.pps)});
 function zoom(f){S.pps=clamp(S.pps*f,10,320);renderTL()}
@@ -847,30 +888,32 @@ function showResult(type){const ext=/mp4/.test(type)?'mp4':'webm';const url=URL.
 
 /* ---------- native save ---------- */
 const Cap=window.Capacitor;const isNative=!!(Cap&&Cap.isNativePlatform&&Cap.isNativePlatform());
-const FS=isNative&&Cap.registerPlugin?Cap.registerPlugin('Filesystem'):null,SH=isNative&&Cap.registerPlugin?Cap.registerPlugin('Share'):null;
+const NP=(pl,m,o)=>Cap.nativePromise(pl,m,o||{});
+const FS=isNative?{writeFile:o=>NP('Filesystem','writeFile',o),appendFile:o=>NP('Filesystem','appendFile',o),getUri:o=>NP('Filesystem','getUri',o)}:null,SH=isNative?{share:o=>NP('Share','share',o)}:null;
 const b64of=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)});
 async function saveVideo(blob,name){if(!isNative||!FS){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();return}
  toast('بنجهّز الفيديو…');const CH=3*1024*1024;
  for(let o=0;o<blob.size;o+=CH){const d=await b64of(blob.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});await SH.share({title:'واتي موبيل',files:[uri],dialogTitle:'احفظ أو شارك الفيديو'})}
 
-const WA=isNative&&Cap.registerPlugin&&Cap.getPlatform&&Cap.getPlatform()==='ios'?Cap.registerPlugin('WatyAudio'):null;
+const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('WatyAudio','extract',o)}:null;
 async function nativeAudio(file){const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.4 · '+(isNative?Cap.getPlatform():'web')+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}
 function saveCfg(){try{localStorage.setItem('waty-cfg',JSON.stringify(CFG))}catch(e){}}
 const hasCapKey=()=>CFG.capProv==='groq'?!!CFG.key:!!CFG.elKey;
-function openSettings(){const th=root.dataset.theme&&(()=>{try{return localStorage.getItem('waty-theme')}catch(e){return null}})()?root.dataset.theme:'auto';openSheet('الإعدادات','<div class="lbl" style="margin-top:0">لغة التطبيق</div><div class="chips" data-n="ul" data-nt><button class="chip'+(LANG==='ar'?' on':'')+'" data-v="ar">العربية</button><button class="chip'+(LANG==='en'?' on':'')+'" data-v="en">English</button></div><div class="lbl">المظهر</div>'+chips('th',[['light','فاتح'],['dark','غامق'],['auto','تلقائي']],th)+'<div class="lbl">مفتاح ElevenLabs</div><input class="inp" id="ek" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="sk_…" value="'+esc(CFG.elKey)+'"><p class="note">بيشغّل الكابشن وعزل الصوت والتعليق الصوتي. طلّعه من <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io ← API Keys</a>.</p><div class="lbl">الكابشن الأوتوماتيك يستخدم</div>'+chips('cp',[['eleven','ElevenLabs Scribe'],['groq','Groq Whisper']],CFG.capProv)+'<div class="lbl">مفتاح Groq (لو اخترت Groq)</div><input class="inp" id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="gsk_…" value="'+esc(CFG.key)+'"><div class="lbl">موديل Groq</div>'+chips('gm',[['whisper-large-v3','Large v3 · الأدق'],['whisper-large-v3-turbo','Turbo · أسرع']],CFG.model)+'<div class="lbl">لغة الكلام</div>'+chips('gl',[['ar','عربي'],['en','إنجليزي'],['auto','تلقائي']],CFG.lang)+'<p class="note">المفاتيح بتتحفظ على موبايلك بس.</p><div class="lbl">الصوت</div><button class="btn ghost" data-x="beep">جرّب الصوت</button><p class="note">لو مسمعتش صوت، علّي صوت الموبايل.</p><div style="height:10px"></div><button class="btn" data-x="save">احفظ</button>',b=>wire(b,(t,n,v)=>{if(t==='chip'){if(n==='ul'){setLang(v);return}if(n==='th'){setTheme(v);return}if(n==='gm')CFG.model=v;else if(n==='cp')CFG.capProv=v;else CFG.lang=v}if(t==='btn'&&n==='beep'){beep();return}if(t==='btn'){CFG.key=b.querySelector('#gk').value.trim();CFG.elKey=b.querySelector('#ek').value.trim();VOICES=null;saveCfg();closeSheet();toast('اتحفظت الإعدادات');if($('#auto').classList.contains('on'))renderAuto()}}))}
+function openSettings(){const th=root.dataset.theme&&(()=>{try{return localStorage.getItem('waty-theme')}catch(e){return null}})()?root.dataset.theme:'auto';openSheet('الإعدادات','<div class="lbl" style="margin-top:0">لغة التطبيق</div><div class="chips" data-n="ul" data-nt><button class="chip'+(LANG==='ar'?' on':'')+'" data-v="ar">العربية</button><button class="chip'+(LANG==='en'?' on':'')+'" data-v="en">English</button></div><div class="lbl">المظهر</div>'+chips('th',[['light','فاتح'],['dark','غامق'],['auto','تلقائي']],th)+'<div class="lbl">مفتاح ElevenLabs</div><input class="inp" id="ek" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="sk_…" value="'+esc(CFG.elKey)+'"><p class="note">بيشغّل الكابشن وعزل الصوت والتعليق الصوتي. طلّعه من <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io ← API Keys</a>.</p><div class="lbl">الكابشن الأوتوماتيك يستخدم</div>'+chips('cp',[['eleven','ElevenLabs Scribe'],['groq','Groq Whisper']],CFG.capProv)+'<div class="lbl">مفتاح Groq (لو اخترت Groq)</div><input class="inp" id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="gsk_…" value="'+esc(CFG.key)+'"><div class="lbl">موديل Groq</div>'+chips('gm',[['whisper-large-v3','Large v3 · الأدق'],['whisper-large-v3-turbo','Turbo · أسرع']],CFG.model)+'<div class="lbl">لغة الكلام</div>'+chips('gl',[['ar','عربي'],['en','إنجليزي'],['auto','تلقائي']],CFG.lang)+'<p class="note">المفاتيح بتتحفظ على موبايلك بس.</p><div class="lbl">الصوت</div><button class="btn ghost" data-x="beep">جرّب الصوت</button><p class="note">لو مسمعتش صوت، علّي صوت الموبايل.</p><div class="lbl">معلومات للدعم</div><p class="note" dir="ltr" style="text-align:left;word-break:break-all" data-nt>'+esc(diag())+'</p><div style="height:10px"></div><button class="btn" data-x="save">احفظ</button>',b=>wire(b,(t,n,v)=>{if(t==='chip'){if(n==='ul'){setLang(v);return}if(n==='th'){setTheme(v);return}if(n==='gm')CFG.model=v;else if(n==='cp')CFG.capProv=v;else CFG.lang=v}if(t==='btn'&&n==='beep'){beep();return}if(t==='btn'){CFG.key=b.querySelector('#gk').value.trim();CFG.elKey=b.querySelector('#ek').value.trim();VOICES=null;saveCfg();closeSheet();toast('اتحفظت الإعدادات');if($('#auto').classList.contains('on'))renderAuto()}}))}
 function busy(t){proc(true,t);$('#pCancel').hidden=true;$('#pSteps').innerHTML='';$('#pBar').style.width='0%'}
 
 /* ---------- ElevenLabs ---------- */
 const EL='https://api.elevenlabs.io/v1';
 function b64ToBuf(b){const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer}
 async function postBin(url,headers,o){
- if(isNative){const P=(Cap.Plugins&&Cap.Plugins.CapacitorHttp)||Cap.registerPlugin('CapacitorHttp');let data,dataType,h=Object.assign({},headers);
+ if(isNative){const P={request:o=>NP('CapacitorHttp','request',o)};let data,dataType,h=Object.assign({},headers);
   if(o.fields){data=[];for(const[k,v]of o.fields){if(v instanceof Blob)data.push({key:k,value:await b64of(v),type:'base64File',contentType:v.type||'application/octet-stream',fileName:v.name||'file'});else data.push({key:k,value:String(v),type:'string'})}dataType='formData'}
   else{data=o.json;dataType='json';h['Content-Type']='application/json'}
   const r=await P.request({url,method:'POST',headers:h,data,dataType,responseType:'arraybuffer'});
@@ -947,7 +990,7 @@ function setLang(l){LANG=l;try{localStorage.setItem('waty-lang',l)}catch(e){}roo
  if(l==='en')trNode(document.body);else unNode(document.body);renderTools();if($('#auto').classList.contains('on'))renderAuto();if($('#editor').classList.contains('on'))renderTL();updTime();need=4}
 function setTheme(t){if(t==='auto'){delete root.dataset.theme;try{localStorage.removeItem('waty-theme')}catch(e){}}else{root.dataset.theme=t;try{localStorage.setItem('waty-theme',t)}catch(e){}}renderTL()}
 if(LANG==='en')setLang('en');
-window.__waty={S,A,addSource,keeps,analyze,syncScript,renderAll,seek,play,pause,act,panel};
+window.__waty={S,A,decodeVideoAudio,aacFromMp4,addSource,keeps,analyze,syncScript,renderAll,seek,play,pause,act,panel};
 }
 </script>
 </body>
