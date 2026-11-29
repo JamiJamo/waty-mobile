@@ -89,11 +89,11 @@ async function loadSavedFonts() { try { const db = await idb(); const req = db.t
 async function loadSiteFonts(force) {
   const url = W.CFG.fontsUrl || 'https://mostafadiaa.com/watytool/fonts/fonts.json';
   try { const r = await fetch(url + (force ? '?t=' + Date.now() : '')); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json();
-    for (const f of (j.fonts || [])) { if (!f.name || !f.url || loaded.has(f.name)) continue; try { const b = await (await fetch(f.url)).arrayBuffer(); await addFontFace(String(f.name), b); custom.push({ name: String(f.name), src: 'site' }); } catch (e) {} }
+    for (const f of (j.fonts || [])) { if (!f.name || !f.url || loaded.has(f.name)) continue; try { const b = await (await fetch(f.url)).arrayBuffer(); await addFontFace(String(f.name), b); custom.push({ name: String(f.name), src: 'site' }); saveFont(String(f.name), b); } catch (e) {} }
     W.need(); return (j.fonts || []).length;
   } catch (e) { return -1; }
 }
-loadSavedFonts(); setTimeout(() => loadSiteFonts(), 1500);
+loadSavedFonts(); setTimeout(() => loadSiteFonts(), 6000);
 try { document.fonts.addEventListener('loadingdone', () => { S.layers.forEach(l => { l._k = null; l._sk = null; }); W.need(); }); } catch (e) {}
 S.layers.forEach(l => W.ensureFont(l.font));
 W.fontPicker = (cur, onPick, forCaps) => {

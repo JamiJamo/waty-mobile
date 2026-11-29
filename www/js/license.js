@@ -172,7 +172,7 @@
     });
   }
   let ov = null;
-  function show() { if (!ov) { ov = document.createElement('div'); ov.className = 'lic-ov'; ov.innerHTML = '<div class="lic-card"></div>'; document.getElementById('app').appendChild(ov); wireCard(ov, keep => { if (!keep) ov.firstChild.innerHTML = cardHTML(false); paintBadge(); }); } ov.firstChild.innerHTML = cardHTML(false); ov.classList.add('on'); paintBadge(); }
+  function show() { if (!ov) { ov = document.createElement('div'); ov.className = 'lic-ov'; ov.addEventListener('click', e => { if (e.target.closest('[data-lic-close]')) hide(); }); ov.innerHTML = '<div class="lic-card"></div>'; document.getElementById('app').appendChild(ov); wireCard(ov, keep => { if (!keep) { const on = ov.classList.contains('on'); show(); if (!on) hide(); } paintBadge(); }); } ov.firstChild.innerHTML = cardHTML(false) + (ENFORCE ? '' : '<button class="btn ghost" data-lic-close>' + (W.LANG === 'en' ? 'Later' : 'بعدين') + '</button>'); ov.classList.add('on'); paintBadge(); }
   function hide() { if (ov) ov.classList.remove('on'); }
   function paintBadge() {
     let txt = '';
@@ -192,6 +192,7 @@
     await machineId();
     if (STORE.token) { PL = await readToken(STORE.token); if (PL && PL.m !== MACHINE) PL = null; }
     refresh();
+    if (!ENFORCE && !STATE.ok) setTimeout(() => { if (!STATE.ok) show(); }, 1200);
     const due = () => !STATE.ok || !STORE.lastCheck || Date.now() - STORE.lastCheck > RECHECK || Date.now() < STORE.lastCheck;
     if (MACHINE && due()) check('check').catch(() => { /* offline: grace decides */ });
     setInterval(() => { refresh(); if (MACHINE && due()) check('check').catch(() => {}); }, 2 * 60000);
