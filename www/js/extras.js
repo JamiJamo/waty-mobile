@@ -217,7 +217,7 @@ L.RENDER.flag = (ctx, l, Wd, Hd, t, box) => {
   if (l.shadow) { ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = w * .06; ctx.shadowOffsetY = w * .03; }
   if (l.style === 'wave' || l.style === 'flat') {
     if (l.style === 'flat') ctx.drawImage(img, -w / 2, -h / 2, w, h);
-    else { const amp = h * (l.amt ?? .08), c = mk(w + 4, h + amp * 2 + 4), g = c.getContext('2d'); const n = Math.ceil(w / 2);
+    else { const amp = h * (l.amt ?? .08); let c = l._wc; const cw = Math.ceil(w + 4), chh = Math.ceil(h + amp * 2 + 4); if (!c || c.width !== cw || c.height !== chh) { c = l._wc = mk(cw, chh); } const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); const n = Math.ceil(w / 2);
       for (let i = 0; i < n; i++) { const u = i / n, ph = u * Math.PI * 2.4 - tl * 5 * (l.speed ?? 1); const dy = Math.sin(ph) * amp * (.25 + u * .75); g.drawImage(img, u * img.width, 0, img.width / n + .5, img.height, i * 2, amp + 2 + dy, 2.6, h); const sh = Math.cos(ph) * .22 * (.3 + u); g.globalCompositeOperation = 'source-atop'; g.fillStyle = sh > 0 ? 'rgba(255,255,255,' + sh + ')' : 'rgba(0,0,0,' + (-sh) + ')'; g.fillRect(i * 2, 0, 2.6, c.height); g.globalCompositeOperation = 'source-over'; }
       ctx.drawImage(c, -w / 2, -h / 2 - amp); }
   } else {

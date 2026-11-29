@@ -474,7 +474,7 @@ function remapCaps(){for(const k of S.caps){if(!k.aw)continue;const ws=k.aw.map(
  let last=ok[0];const n=k.text.trim()?k.text.trim().split(/\s+/).length:1;k.words=ws.length===n?ws.map(w=>{if(w){last=w;return w}return[last[1],last[1]+.01]}):null;k.start=ok[0][0];k.end=Math.max(ok[ok.length-1][1],k.start+.2)}
  const v=S.caps.filter(k=>!k.hidden).sort((a,b)=>a.start-b.start);for(let i=0;i<v.length-1;i++){const g=v[i+1].start-v[i].end;if(g>0&&g<.4)v[i].end=v[i+1].start}}
 const H={u:[],r:[]};
-const snap=()=>JSON.stringify({c:S.clips,b:S.broll,k:S.caps,v:S.vo,l:S.layers,m:S.music,st:S.set},(k,v)=>k==='el'?undefined:v);
+const snap=()=>JSON.stringify({c:S.clips,b:S.broll,k:S.caps,v:S.vo,l:S.layers,m:S.music,st:S.set},(k,v)=>k==='el'||k[0]==='_'?undefined:v);
 function hist(){H.u.push(snap());if(H.u.length>80)H.u.shift();H.r=[]}
 function edit(fn){if(S.playing)pause();hist();fn();renderAll();seek(S.t)}
 function restore(x){const o=JSON.parse(x);S.clips=o.c;S.broll=o.b;S.caps=o.k;S.vo=o.v||[];S.layers=o.l||[];S.music=o.m;S.set=o.st;applyAudio();setAspect(S.set.aspect,true);renderAll();seek(S.t)}
@@ -981,7 +981,7 @@ const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('Wa
 async function nativeAudio(file){const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
-function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.5 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.5.1 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}

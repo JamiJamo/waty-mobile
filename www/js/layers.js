@@ -212,7 +212,7 @@ function drawUnits(ctx, L, lay, px, st, tl, lp, A) {
     if (f.col) { ctx.globalAlpha *= .8; ctx.save(); ctx.translate(-px * .04, 0); paintText(ctx, L2, u.t, px, '#ff2b6e'); ctx.restore(); ctx.save(); ctx.translate(px * .04, 0); paintText(ctx, L2, u.t, px, '#00e5ff'); ctx.restore(); ctx.globalAlpha /= .8; }
     paintText(ctx, L2, u.t, px, col);
     const sh = f.shine !== undefined ? f.shine : (lp === 'shineL' ? (tl * .6) % 1.4 - .2 : null);
-    if (sh !== null && sh !== undefined) { ctx.globalCompositeOperation = 'source-atop'; const gx = (sh * 2 - 1) * u.w; const g = ctx.createLinearGradient(gx - px * .6, 0, gx + px * .6, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(-u.w, -px, u.w * 2, px * 2); ctx.globalCompositeOperation = 'source-over'; }
+    if (sh !== null && sh !== undefined) { const gx = (sh * 2 - 1) * u.w; const g = ctx.createLinearGradient(gx - px * .6, 0, gx + px * .6, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillText(u.t, 0, 0); }
     ctx.filter = 'none'; ctx.restore();
     lastVisible = u;
   }

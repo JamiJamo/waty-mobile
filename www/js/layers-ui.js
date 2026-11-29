@@ -137,7 +137,7 @@ W.panel = (name, it) => {
         W.need();
       })); return; }
     case 'lfront': case 'lback': { if (!l) return; W.edit(() => { const dir = name === 'lfront' ? 1 : -1; let r = l.row + dir; if (r < 0) { S.layers.forEach(x => x.row++); r = 0; } l.row = r; W.relayRows(); }); return; }
-    case 'ldup': { if (!l) return; const c = JSON.parse(JSON.stringify(l)); c.id = W.nid(); c.start = Math.min(l.start + l.dur, Math.max(0, S.dur - .3)); c.row = L.pickRow(c.start, c.start + c.dur); W.edit(() => { S.layers.push(c); S.sel = { k: 'lay', id: c.id }; }); return; }
+    case 'ldup': { if (!l) return; const c = JSON.parse(JSON.stringify(l, (k, v) => k[0] === '_' ? undefined : v)); c.id = W.nid(); c.start = Math.min(l.start + l.dur, Math.max(0, S.dur - .3)); c.row = L.pickRow(c.start, c.start + c.dur); W.edit(() => { S.layers.push(c); S.sel = { k: 'lay', id: c.id }; }); return; }
     default: if (L.ADD[name]) return L.ADD[name](); if (prevPanel) return prevPanel(name, it);
   }
 };
