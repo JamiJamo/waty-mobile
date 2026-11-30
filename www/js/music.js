@@ -122,10 +122,10 @@ function lib(done, tab) {
     let h = W.chips('tab', [['gen', tr('مزيكا واتي (مجانية)', 'Waty music (free)')], ['site', tr('من الموقع', 'From the site')], ['phone', tr('من الموبايل', 'From your phone')]], tab) + '<div style="height:10px"></div>';
     if (tab === 'gen') h += '<p class="note" style="margin-top:0">' + tr('بتتعمل على موبايلك بطول الفيديو، ومجانية تستخدمها في أي مكان من غير حقوق. دوس ▶ تسمع، و🎲 لنسخة تانية من نفس الستايل.', 'Made on your phone to fit the video length, free to use anywhere. ▶ to listen, 🎲 for another version of the style.') + '</p>' + STY.map(x => row('g:' + x[0], en() ? x[2] : x[1], x[3] + ' BPM', '<button class="mpv" data-dice="' + x[0] + '" aria-label="' + tr('نسخة تانية', 'Another version') + '">🎲</button>')).join('');
     else if (tab === 'site') { const l = await loadSite(); h += l.length ? l.map((x, i) => row('s:' + i, x.title, [x.artist, x.mood, x.dur ? W.fmt(x.dur) : ''].filter(Boolean).join(' · '))).join('') : '<p class="note">' + tr('مفيش مزيكا على الموقع لسه. صاحب التطبيق يقدر يرفع ملف music.json على موقعه وفيه لينكات المزيكا.', 'No music on the site yet. The app owner can upload a music.json file with the track links.') + '</p>'; }
-    else h += '<button class="btn ghost" data-x="pickm">' + tr('اختار ملف صوت من الموبايل', 'Pick an audio file from your phone') + '</button><div id="mph"></div>';
+    else h += '<p class="note" style="margin-top:0">' + tr('اختار ملف واحد أو كذا ملف مرة واحدة (دوس مطوّل لاختيار أكتر من واحد)، وهتظهر هنا تسمعها قبل ما تضيف.', 'Pick one or several files at once (long-press to select more); they show up here so you can listen before adding.') + '</p><button class="btn ghost" data-x="pickm">' + tr('اختار مزيكا من الموبايل', 'Pick music from your phone') + '</button><div id="mph"></div>';
     return h;
   };
-  let phoneFile = null;
+  let phoneFiles = [];
   const render = async b => { b.innerHTML = await body(); };
   W.openSheet(tr('المزيكا', 'Music'), '<p class="note">…</p>', async b => {
     W.setShClose(stopPreview); await render(b);
@@ -134,17 +134,17 @@ function lib(done, tab) {
       const pv = e.target.closest('[data-pv]'); if (pv) { const key = pv.dataset.pv;
         if (key.startsWith('g:')) { const st = key.slice(2); if (playingKey === key) return stopPreview(); pv.textContent = '…'; try { const f = await genFile(st, seeds[st] || 1); playURL(URL.createObjectURL(f), key, pv, true); } catch (err) { pv.textContent = '▶'; W.showErr(err, tr('المزيكا', 'Music')); } return; }
         if (key.startsWith('s:')) { const x = siteList[+key.slice(2)]; playURL(x.url, key, pv); return; }
-        if (key === 'p' && phoneFile) playURL(URL.createObjectURL(phoneFile), key, pv, true); return; }
+        if (key.startsWith('p:')) { const f = phoneFiles[+key.slice(2)]; if (f) playURL(URL.createObjectURL(f), key, pv, true); } return; }
       const u = e.target.closest('[data-use]'); if (u) { const key = u.dataset.use, how = u.dataset.how || 'music';
         if (key.startsWith('g:')) { const st = key.slice(2); u.textContent = '…'; const f = await genFile(st, seeds[st] || 1); return useFile(f, how, done); }
         if (key.startsWith('s:')) { const x = siteList[+key.slice(2)]; u.textContent = '…'; try { const r = await fetch(x.url); if (!r.ok) throw new Error('HTTP ' + r.status); const bl = await r.blob(); return useFile(new File([bl], x.title + '.' + ((/\.(\w{2,4})(\?|$)/.exec(x.url) || [, 'mp3'])[1]), { type: bl.type || 'audio/mpeg' }), how, done); } catch (err) { u.textContent = tr('ضيف', 'Add'); W.showErr(err, tr('تحميل المزيكا', 'Downloading the music')); } return; }
-        if (key === 'p' && phoneFile) return useFile(phoneFile, how, done); }
-      const lay = e.target.closest('[data-lay]'); if (lay && phoneFile) return useFile(phoneFile, 'layer', done);
+        if (key.startsWith('p:')) { const f = phoneFiles[+key.slice(2)]; if (f) return useFile(f, how, done); } }
+      const lay = e.target.closest('[data-lay]'); if (lay) { const f = phoneFiles[+lay.dataset.lay]; if (f) return useFile(f, 'layer', done); }
     });
     W.wire(b, async (t, n, v) => {
       if (t === 'chip' && n === 'tab') { stopPreview(); tab = v; await render(b); return; }
-      if (t === 'btn' && n === 'pickm') { const fs = await W.pick('#fMus'); if (!fs[0]) return; phoneFile = fs[0]; stopPreview();
-        b.querySelector('#mph').innerHTML = '<div style="height:10px"></div>' + row('p', phoneFile.name, (phoneFile.size / 1048576).toFixed(1) + ' MB') + '<audio controls src="' + URL.createObjectURL(phoneFile) + '" style="width:100%;margin-top:8px"></audio>' + (done ? '' : '<div style="height:8px"></div><button class="btn ghost" data-lay="1">' + tr('ضيفه كطبقة صوت (مش مزيكا خلفية)', 'Add it as an audio layer (not background music)') + '</button>'); }
+      if (t === 'btn' && n === 'pickm') { const inp = document.querySelector('#fMus'); inp.multiple = true; let fs = []; try { fs = await W.pick('#fMus'); } finally { inp.multiple = false; } if (!fs.length) return; phoneFiles = fs; stopPreview();
+        b.querySelector('#mph').innerHTML = '<p class="note">' + tr('دوس ▶ تسمع أي واحد، وبعدين ضيف اللي يعجبك.', 'Press ▶ to listen to any of them, then add the one you like.') + '</p>' + fs.map((f, i) => row('p:' + i, f.name, (f.size / 1048576).toFixed(1) + ' MB', done ? '' : '<button class="chip" data-lay="' + i + '">' + tr('طبقة صوت', 'Audio layer') + '</button>')).join(''); }
     });
   });
 }
