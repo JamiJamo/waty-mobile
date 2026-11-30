@@ -62,6 +62,7 @@ T.none.splice(at(T.none, 'ltext'), 0, ['gfx', 'جرافيك وستيكرات', '
 T.none.push(['brand', 'براند كيت', 'spark'], ['cover', 'صورة الغلاف', 'crop']);
 T.clip.splice(at(T.clip, 'speed'), 0, ['ramp', 'سبيد رامب', 'speed', 'a']);
 T.clip.splice(at(T.clip, 'vol'), 0, ['clipaud', 'صوت الكليب لوحده', 'vol']);
+T.clip.splice(at(T.clip, 'split'), 0, ['trimx', 'مدّ وقصّ الأطراف', 'crop', 'a'], ['unsplit', 'رجّع المقصوص', 'left', 'a']);
 T.aud = [['desel', 'رجوع', 'desel', 'x'], ['avol', 'الصوت والفيد', 'vol'], ['amute', 'كتم / تشغيل', 'vol'], ['adetach', 'فصل الصوت', 'cut', 'a'], ['audio', 'تحسين الصوت', 'wave'], ['aall', 'على كل الكليبات', 'copy']];
 T.vo.splice(at(T.vo, 'vovol'), 0, ['afade', 'الصوت والفيد', 'wave'], ['vdup', 'تكرار', 'copy']);
 T.mus.splice(at(T.mus, 'music'), 0, ['duck', 'خفض تلقائي', 'vol', 'a']);
@@ -639,6 +640,16 @@ W.panel = async (name, it) => {
         W.wire(b, (t, n, v) => { if (t === 'tog') { mute = v; return; } if (t === 'btn' && n === 'off') { W.edit(() => unRamp(c)); W.closeSheet(); return; }
           if (t === 'chip' && n === 'rp') { const r = RAMPS.find(x => x[0] === v); W.edit(() => { if (c.ramp) unRamp(c); const cc = S.clips.find(x => x.id === c.id) || c; applyRamp(cc, r[3], mute); }); W.closeSheet(); W.seek((S.clips.find(x => x.id === c.id) || {}).s || 0); W.play(); } });
       }); return; }
+    case 'trimx': { const c = sel; if (!c) return; const s = W.src(c.src); if (!s) return; const max = s.kind === 'image' ? 600 : s.dur; W.hist();
+      const f2 = v => (+v).toFixed(2) + 's';
+      const body = () => '<p class="note" style="margin-top:0">' + tr('حرّك البداية لورا أو النهاية لقدام عشان ترجّع ثواني اتقصت زيادة.', 'Move the start back or the end forward to bring back seconds that were cut too much.') + '</p>' +
+        W.sl('in', tr('البداية (من الفيديو الأصلي)', 'Start (in the original video)'), 0, max, .05, c.in, f2) + '<div class="nudge" data-e="in"><button data-d="-1">−1s</button><button data-d="-.1">−0.1</button><button data-d=".1">+0.1</button><button data-d="1">+1s</button></div>' +
+        W.sl('out', tr('النهاية (من الفيديو الأصلي)', 'End (in the original video)'), 0, max, .05, c.out, f2) + '<div class="nudge" data-e="out"><button data-d="-1">−1s</button><button data-d="-.1">−0.1</button><button data-d=".1">+0.1</button><button data-d="1">+1s</button></div>';
+      const set = (e, v, b) => { if (e === 'in') c.in = clamp(v, 0, c.out - .1); else c.out = clamp(v, c.in + .1, max); M.layout(); W.renderTL(); W.seek(e === 'in' ? c.s + .01 : c.s + c.d - .03); const r = b.querySelector('[data-r=' + e + ']'); if (r) r.value = c[e]; rangeOut(b, e, f2(c[e])); };
+      W.openSheet(tr('مدّ وقصّ الأطراف', 'Extend / trim the edges'), body(), b => { b.addEventListener('click', e => { const x = e.target.closest('[data-d]'); if (!x) return; const ed = x.parentNode.dataset.e; set(ed, c[ed] + parseFloat(x.dataset.d), b); }); W.wire(b, (t, n, v) => { if (t === 'range') set(n, v, b); }); }); return; }
+    case 'unsplit': { const c = sel; if (!c) return; const i = S.clips.indexOf(c), n = S.clips[i + 1];
+      if (!n || n.src !== c.src || n.in < c.out - .05) return W.toast(tr('مفيش جزء مقصوص بين الكليب ده واللي بعده', 'Nothing was cut between this clip and the next one'));
+      W.edit(() => { const gap = n.in - c.out; c.out = n.out; S.clips.splice(i + 1, 1); if (n.speed !== c.speed) c.speed = 1; W.toast(tr('رجع ' + gap.toFixed(1) + ' ثانية', gap.toFixed(1) + 's restored')); }); return; }
     case 'fx': fxSheet(id => { W.closeSheet(); addFx(id); W.play(); }); return;
     case 'filters': return filtersSheet();
     case 'gfx': return gfxHub();
@@ -648,15 +659,33 @@ W.panel = async (name, it) => {
   }
 };
 
+// the graphic being edited shows its finished look while paused (not its first, still-invisible animation frame)
+['lt', 'num', 'soc', 'notif', 'chat', 'logo'].forEach(k => { const f = L.RENDER[k]; L.RENDER[k] = (ctx, l, Wd, Hd, t, box) => { if (!S.playing && !S.exporting && S.sel && S.sel.k === 'lay' && S.sel.id === l.id && document.querySelector('#sheet.on')) t = l.start + Math.min(k === 'chat' ? l.dur - .5 : 1.2, l.dur * .6); return f(ctx, l, Wd, Hd, t, box); }; });
+W.synthSfx = synth; W.imgStore = v => { if (v) { Object.assign(IMGURL, v); return IMGURL; } return Object.assign({}, IMGURL); };
+
+/* ---------- live preview while typing (the keyboard covers the video) ---------- */
+(() => {
+  const mir = document.createElement('canvas'); mir.className = 'typemir'; document.body.appendChild(mir); let on = false;
+  const place = () => { const vv = window.visualViewport; const top = (vv ? vv.offsetTop : 0) + 8; const h = Math.round((vv ? vv.height : innerHeight) * .3); mir.style.top = top + 'px'; mir.style.height = h + 'px'; mir.style.width = Math.round(h * W.cv.width / W.cv.height) + 'px'; };
+  const loop = () => { if (!on) return; try { if (mir.width !== W.cv.width / 2) { mir.width = W.cv.width / 2; mir.height = W.cv.height / 2; } mir.getContext('2d').drawImage(W.cv, 0, 0, mir.width, mir.height); } catch (e) {} place(); requestAnimationFrame(loop); };
+  document.addEventListener('focusin', e => { const t = e.target; if (!t.closest || !t.closest('#sheet') || !(t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /text|search|^$/.test(t.type || '')))) return;
+    if (!S.sel || !['lay', 'cap'].includes(S.sel.k)) return;
+    const it = S.sel && M.item(S.sel.k, S.sel.id); if (it) { const a = it.start ?? it.s, b = S.sel.k === 'cap' ? it.end : a + (it.dur ?? it.d); if (a != null && (S.t < a || S.t >= b)) W.seek(a + Math.min(.6, Math.max(.01, (b - a) / 2))); }
+    on = true; mir.classList.add('on'); loop(); });
+  document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (!a || !a.closest || !a.closest('#sheet') || !/INPUT|TEXTAREA/.test(a.tagName)) { on = false; mir.classList.remove('on'); } }, 120));
+  document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#sheet')) W.need(); });
+})();
+
 /* ---------- styles + English labels ---------- */
 const css = document.createElement('style');
 css.textContent = '.sfxlist{display:flex;flex-direction:column;gap:6px}.sfxrow{display:flex;align-items:center;gap:8px}.sfxrow span{flex:1;font-weight:700}.sfxrow .chip{flex:none;min-width:44px}' +
   '.emogrid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:8px}.emogrid button{font-size:24px;background:none;border:0;padding:4px;border-radius:8px}.emogrid button:active{background:var(--sf2)}' +
   '.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bklogo{background:repeating-conic-gradient(#ffffff22 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:12px;padding:10px;margin-bottom:8px;text-align:center}.bklogo img{max-height:90px;max-width:100%}' +
+  '.typemir{position:fixed;left:50%;transform:translateX(-50%);z-index:90;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;background:#000}.typemir.on{display:block}.nudge{display:flex;gap:6px;margin:-2px 0 10px}.nudge button{flex:1;border:0;border-radius:10px;padding:8px 0;background:var(--sf2);color:var(--tx);font-weight:800;direction:ltr}.hd{width:26px!important}.hd.l{left:-15px!important}.hd.r{right:-15px!important}' +
   '.covpv{border-radius:12px;overflow:hidden;margin:6px auto 10px;max-width:180px;background:#000}.covpv img{display:block;width:100%}.inp+.lbl,.inp+label{margin-top:8px}';
 document.head.appendChild(css);
 Object.assign(W.EN, {
-  'ضيف صوت': 'Add audio', 'مؤثرات صوتية': 'Sound FX', 'شيل اممم': 'Remove ums', 'فلاتر': 'Filters', 'إيفكتات': 'Effects', 'جرافيك وستيكرات': 'Graphics', 'براند كيت': 'Brand kit', 'صورة الغلاف': 'Cover', 'سبيد رامب': 'Speed ramp',
+  'ضيف صوت': 'Add audio', 'مؤثرات صوتية': 'Sound FX', 'شيل اممم': 'Remove ums', 'فلاتر': 'Filters', 'إيفكتات': 'Effects', 'جرافيك وستيكرات': 'Graphics', 'براند كيت': 'Brand kit', 'صورة الغلاف': 'Cover', 'سبيد رامب': 'Speed ramp', 'مدّ وقصّ الأطراف': 'Extend / trim', 'رجّع المقصوص': 'Restore cut',
   'صوت الكليب لوحده': 'Clip audio', 'الصوت والفيد': 'Volume & fades', 'كتم / تشغيل': 'Mute', 'فصل الصوت': 'Detach audio', 'على كل الكليبات': 'Apply to all', 'خفض تلقائي': 'Auto ducking', 'تكرار': 'Duplicate',
   'لوير ثيرد': 'Lower third', 'شريط تقدم': 'Progress', 'عداد أرقام': 'Counter', 'ستيكر وإيموجي': 'Sticker', 'سوشيال': 'Social', 'سبليت سكرين وصورة في صورة': 'Split / PiP', 'قبل وبعد': 'Before / after', 'إشعار': 'Notification', 'شات': 'Chat', 'ظهور اللوجو': 'Logo reveal'
 });

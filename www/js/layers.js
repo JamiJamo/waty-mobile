@@ -146,9 +146,11 @@ function paintText(ctx, L, t, px, col, alpha) {
   ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 }
 
+const EDITING = L => { const S = W.S; return !!(S && !S.playing && !S.exporting && S.sel && S.sel.k === 'lay' && S.sel.id === L.id && document.querySelector('#sheet.on')); };
 function animState(L, t) {
   const a = L.anim || {}; const lt = t - L.start; const left = L.dur - lt;
   let phase = 'hold', q = 1, id = null;
+  if (EDITING(L)) return { phase, q: 1, id: null, lt };   // the layer being edited is always fully visible while paused
   if (a.in && a.in !== 'none' && lt < (a.inD || .5)) { phase = 'in'; q = lt / (a.inD || .5); id = a.in; }
   else if (a.out && a.out !== 'none' && left < (a.outD || .35)) { phase = 'out'; q = left / (a.outD || .35); id = a.out; }
   return { phase, q: clamp(q, 0, 1), id, lt };

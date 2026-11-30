@@ -361,6 +361,8 @@ document.addEventListener('click',e=>{if(e.target.closest('.themeBtn')){const t=
 const S={sources:[],clips:[],broll:[],caps:[],vo:[],layers:[],music:null,dur:0,t:0,playing:false,sel:null,pps:70,exporting:false,
  set:{aspect:'9:16',capStyle:'pop',capSize:1,capY:.68,enhA:true,denoise:true,enhV:true,adj:{}}};
 const ASP={'9:16':[720,1280],'4:5':[800,1000],'1:1':[900,900]};
+const LITE=(()=>{try{const m=JSON.parse(localStorage.getItem('waty-cfg')||'{}').lite;if(m==='on')return true;if(m==='off')return false}catch(e){}const C=window.Capacitor;const and=C&&C.getPlatform&&C.getPlatform()==='android';return !!and&&((navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4)})();
+const PVS=a=>{const v=ASP[a]||ASP['9:16'];return LITE?[Math.round(v[0]*.75),Math.round(v[1]*.75)]:v};
 const src=id=>S.sources.find(s=>s.id===id);
 let toastT;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),2800)}
 function show(v){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));if(v==='editor'){requestAnimationFrame(renderAll)}if(v==='home'){$('#resume').hidden=!S.clips.length}}
@@ -391,13 +393,13 @@ const once=(el,ev)=>new Promise(r=>el.addEventListener(ev,r,{once:true}));
 function mkVid(url,muted){const v=document.createElement('video');v.preload='auto';v.playsInline=true;v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');v.muted=!!muted;v.src=url;media.appendChild(v);v.addEventListener('seeked',()=>need=4);v.addEventListener('loadeddata',()=>need=4);return v}
 function meta(el){if(el.readyState>=1)return Promise.resolve();return new Promise((res,rej)=>{el.addEventListener('loadedmetadata',res,{once:true});el.addEventListener('error',()=>rej(new Error('load')),{once:true});setTimeout(res,8000)})}
 async function addSource(file,role){
- const url=URL.createObjectURL(file);
+ const url=file.webUrl||URL.createObjectURL(file);
  const kind=/^image\//.test(file.type)?'image':/^audio\//.test(file.type)?'audio':'video';
  const s={id:nid(),name:file.name,file,url,kind,role,dur:0,w:16,h:9,els:[],thumbs:{},ana:null,auto:{b:1,c:1.05,s:1.1}};
  try{
  if(kind==='image'){const im=new Image();im.src=url;try{await im.decode()}catch(e){}s.img=im;s.w=im.naturalWidth||1080;s.h=im.naturalHeight||1920;s.dur=600;s.thumbs.img=url}
  else if(kind==='audio'){if(!initAudio())throw new Error('audio');s.abuf=await decode(await file.arrayBuffer());s.dur=s.abuf.duration}
- else{const a=mkVid(url,true);await meta(a);s.dur=a.duration;s.w=a.videoWidth||1080;s.h=a.videoHeight||1920;s.els=[a];if(role==='main'){s.els.push(mkVid(url,true));analyze(s)}}
+ else{const a=mkVid(url,true);await meta(a);s.dur=a.duration;s.w=a.videoWidth||1080;s.h=a.videoHeight||1920;s.els=[a];if(role==='main'){if(!LITE)s.els.push(mkVid(url,true));analyze(s)}}
  }catch(e){toast('الملف ده مش مدعوم: '+file.name);return null}
  if(!isFinite(s.dur)||!s.dur)s.dur=kind==='image'?600:30;
  S.sources.push(s);return s}
@@ -539,6 +541,9 @@ const ease=p=>1-Math.pow(1-p,3);
 function drawClip(c,sc,ox){const s=src(c.src);if(!s)return;let img,iw,ih;
  if(s.kind==='image'){img=s.img;iw=s.w;ih=s.h;sc*=1+.07*clamp((S.t-c.s)/Math.max(c.d,.1),0,1)}else{img=c.el;if(!img||img.readyState<2)return;iw=img.videoWidth;ih=img.videoHeight;if(!iw)return}
  ctx.save();if(FOK)ctx.filter=fstr(s);if(ox)ctx.translate(ox,0);cover(img,iw,ih,sc,c.fx);ctx.restore()}
+const revT={};function reviveEl(s,el){if(!s||!el||Date.now()-(revT[s.id]||0)<4000)return;revT[s.id]=Date.now();const i=s.els.indexOf(el);if(i<0)return;const n=mkVid(s.url,true);s.els[i]=n;try{el.pause();el.removeAttribute('src');el.load();el.remove()}catch(e){}layout();once(n,'loadeddata').then(()=>{seek(S.t);need=4});S.lastErr='video revived'}
+let stallAt=0;setInterval(()=>{if(S.exporting)return;const c=S.clips[cur];const el=c&&c.el;if(!el)return;const s=src(c.src);const dead=el.error||(el.readyState===0&&el.networkState!==2&&!el.seeking);if(S.playing&&el.readyState<2&&!el.seeking){if(!stallAt)stallAt=Date.now()}else stallAt=0;if(dead||(stallAt&&Date.now()-stallAt>3000)){stallAt=0;reviveEl(s,el)}},1000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;for(const s of S.sources)for(const el of s.els.slice())if(el.error||el.readyState===0)reviveEl(s,el);if(gl&&gl.isContextLost&&gl.isContextLost())GL_OK=false;need=4});
 function frame(){if(GL_OK)return frameGL();const W=cv.width,H=cv.height;ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
  $('#hint').style.display=S.clips.length?'none':'flex';
  const i=cur>=0?cur:clipAt(S.t);const c=S.clips[i];
@@ -703,7 +708,9 @@ function glInit(){try{gl=glc.getContext('webgl',{preserveDrawingBuffer:true,anti
  'tA tB tC uRes xA xB xC sA sB sC uP uType uTime uCA uHasA uHasB uMB gA0 gA1 gA2 gA3 gA4 gB0 gB1 gB2 gB3 gB4 gC0 gC1 gC2 gC3 gC4'.split(' ').forEach(n=>GU[n]=gl.getUniformLocation(pr,n));
  for(let u=0;u<3;u++){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));GTX.push({t,src:null})}
  gl.uniform1i(GU.tA,0);gl.uniform1i(GU.tB,1);gl.uniform1i(GU.tC,2);return true}
-const GL_OK=glInit();
+let GL_OK=glInit();
+glc.addEventListener('webglcontextlost',e=>{e.preventDefault();GL_OK=false;S.lastErr='GL lost';need=4});
+glc.addEventListener('webglcontextrestored',()=>{GL_OK=glInit();glc._drawn=false;need=4});
 function upload(u,img){const T=GTX[u];gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,T.t);if(img instanceof HTMLVideoElement||T.src!==img){try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);T.src=img}catch(e){return false}}return true}
 function xform(iw,ih,sc,fx){const W=cv.width,H=cv.height,r=Math.max(W/iw,H/ih)*sc,dw=iw*r,dh=ih*r,dx=(W-dw)*fx,dy=(H-dh)/2;return[W/dw,H/dh,-dx/dw,-dy/dh]}
 function layerOf(c,t){const s=src(c.src);if(!s)return null;let img,iw,ih,sc=c.punch?1.12:1;
@@ -741,7 +748,7 @@ function frameGL(){const W=cv.width,H=cv.height;if(glc.width!==W||glc.height!==H
 
 /* ---------- thumbnails + auto look ---------- */
 const tq=[];let tBusy=false;const tc=document.createElement('canvas');tc.width=64;tc.height=112;const tcx=tc.getContext('2d',{willReadFrequently:true});
-function thumb(s,t){if(!s)return null;if(s.kind==='image')return s.url;if(s.kind!=='video')return null;const k=Math.round(t*2)/2;if(s.thumbs[k])return s.thumbs[k];if(!s.thumbs['q'+k]){s.thumbs['q'+k]=1;tq.push([s,k]);pump()}return null}
+function thumb(s,t){if(!s)return null;if(s.kind==='image')return s.url;if(s.kind!=='video'||LITE)return null;const k=Math.round(t*2)/2;if(s.thumbs[k])return s.thumbs[k];if(!s.thumbs['q'+k]){s.thumbs['q'+k]=1;tq.push([s,k]);pump()}return null}
 function crumb(x){try{localStorage.setItem('wm_step',x?x+' @'+new Date().toTimeString().slice(0,8):'')}catch(e){}}
 const PREV_CRASH=(()=>{try{return localStorage.getItem('wm_step')||''}catch(e){return''}})();crumb('');if(PREV_CRASH)setTimeout(()=>{try{toast((LANG==='en'?'The app closed last time during: ':'التطبيق قفل المرة اللي فاتت وهو بيعمل: ')+PREV_CRASH.split(' @')[0])}catch(e){}},2500);
 async function pump(){if(tBusy)return;tBusy=true;while(tq.length){const[s,t]=tq.shift();try{if(!s.tel){s.tel=mkVid(s.url,true);await meta(s.tel);try{await s.tel.play();s.tel.pause()}catch(err){}}const e=s.tel;e.currentTime=Math.min(t,Math.max(0,s.dur-.1));await Promise.race([once(e,'seeked'),sleep(1500)]);if(e.readyState<2)await Promise.race([once(e,'loadeddata'),sleep(800)]);
@@ -812,7 +819,13 @@ const TOOLS={
 function renderTools(){const set=TOOLS[S.sel?S.sel.k:'none']||TOOLS.none;$('#tools').innerHTML=set.map(([a,l,ic,cls])=>'<button class="tool '+(cls||'')+'" data-t="'+a+'"><svg><use href="#i-'+ic+'"/></svg>'+l+'</button>').join('')}
 $('#tools').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)act(b.dataset.t)});
 function selItem(){return S.sel?item(S.sel.k,S.sel.id):null}
-function pick(id){return new Promise(res=>{const i=$(id);i.value='';i.onchange=()=>res([...i.files]);i.click()})}
+function pathFile(f){const C=window.Capacitor;const url=f.webPath||(C&&C.convertFileSrc?C.convertFileSrc(f.path):f.path);const wf=window.CapacitorWebFetch||fetch;
+ const o={name:f.name||('media-'+Date.now()),size:f.size||0,type:f.mimeType||'video/quicktime',path:f.path,webUrl:url,isPath:true,
+  async arrayBuffer(){return (await wf(url)).arrayBuffer()},
+  slice(a,b){b=Math.min(b,o.size||b);return{size:Math.max(0,b-a),arrayBuffer:async()=>{const r=await wf(url,{headers:{Range:'bytes='+a+'-'+(b-1)}});const buf=await r.arrayBuffer();return r.status===206||buf.byteLength===b-a?buf:buf.slice(a,b)}}}};return o}
+async function pickNative(id){if(!isNative||Cap.getPlatform()!=='ios'||!['#fMain','#fBr'].includes(id))return null;const multi=$(id).multiple;
+ try{const r=await NP('FilePicker','pickMedia',{skipTranscoding:true,limit:multi?0:1,readData:false});return(r&&r.files||[]).filter(f=>f.path||f.webPath).map(pathFile)}catch(e){const m=String(e&&e.message||e);if(/cancel/i.test(m))return[];S.lastErr='picker: '+m.slice(0,80);return null}}
+async function pick(id){const n=await pickNative(id);if(n)return n;return new Promise(res=>{const i=$(id);i.value='';i.onchange=()=>res([...i.files]);i.click()})}
 async function act(a){const it=selItem();
  switch(a){
  case 'desel':S.sel=null;closeSheet();renderAll();break;
@@ -877,7 +890,7 @@ async function panel(name,it){it=it||selItem();const st=S.set;
    need=3}));break}
  case 'audio':{hist();const mains=[...new Set(S.clips.map(c=>src(c.src)))].filter(x=>x&&x.kind==='video');const done=mains.some(x=>x.iso);
   openSheet('تحسين الصوت','<div class="lbl" style="margin-top:0">عزل الصوت بالـ AI · ElevenLabs</div>'+(done?tog('useIso','استخدم الصوت المعزول (من غير دوشة)',mains.some(x=>x.useIso)):'<button class="btn" data-x="iso"><svg><use href="#i-spark"/></svg>اعزل الكلام عن الدوشة</button>')+'<p class="note">بيبعت صوت الفيديو لـ ElevenLabs ويرجّعه نضيف من غير دوشة ولا صدى ولا مزيكا خلفية.</p><div class="lbl">التحسين على الموبايل</div>'+tog('enhA','تحسين الصوت (وضوح + كومبريسور + ارتفاع)',st.enhA)+tog('denoise','تقليل الهيس',st.denoise)+(S.music?sl('mv','صوت المزيكا',0,1,.01,S.music.vol,pct):''),b=>wire(b,(t,n,v)=>{if(t==='btn'&&n==='iso'){closeSheet();runIso();return}if(t==='tog'&&n==='useIso'){if(S.playing)pause();mains.forEach(x=>{if(x.iso)x.useIso=v});return}if(t==='tog')st[n]=v;if(t==='range'){S.music.vol=v;b.querySelector('[data-o=mv]').textContent=pct(v)}initAudio();applyAudio()}));break}
- case 'music':{if(!S.music){pick('#fMus').then(async fs=>{if(!fs.length)return;const s=await addSource(fs[0],'music');if(!s)return;edit(()=>{S.music={src:s.id,vol:.18}});initAudio();applyAudio();toast('اتضافت المزيكا')});break}
+ case 'music':{if(!S.music&&window.WATY&&WATY.musicLib){WATY.musicLib();break}if(!S.music){pick('#fMus').then(async fs=>{if(!fs.length)return;const s=await addSource(fs[0],'music');if(!s)return;edit(()=>{S.music={src:s.id,vol:.18}});initAudio();applyAudio();toast('اتضافت المزيكا')});break}
   const s=src(S.music.src);hist();openSheet('المزيكا','<div class="file"><svg><use href="#i-music"/></svg><span>'+esc(s?s.name:'')+'</span></div>'+sl('mv','صوت المزيكا',0,1,.01,S.music.vol,pct)+'<div style="height:10px"></div><button class="btn ghost" data-x="rep">غيّر المزيكا</button><div style="height:8px"></div><button class="btn ghost" data-x="rm">شيل المزيكا</button>',b=>wire(b,(t,n,v)=>{if(t==='range'){S.music.vol=v;b.querySelector('[data-o=mv]').textContent=pct(v);initAudio();applyAudio()}if(t==='btn'){if(v==='rm'||n==='rm'){edit(()=>{S.music=null});applyAudio();closeSheet()}else{S.music=null;closeSheet();act('music')}}}));break}
  case 'ratio':openSheet('المقاس',chips('ar',[['9:16','9:16 ريلز وتيك توك'],['4:5','4:5 بوست'],['1:1','1:1 مربع']],st.aspect),b=>wire(b,(t,n,v)=>{if(t==='chip'){hist();setAspect(v)}}));break;
  case 'silence':{const one=it&&S.sel&&S.sel.k==='clip'?it:null;const cfg=Object.assign({},STR[A.str],A.silCfg||{});const hasW=S.clips.some(c=>{const x=src(c.src);return x&&x.words&&x.words.length});if(cfg.words&&!hasW)cfg.words=false;
@@ -901,7 +914,7 @@ async function panel(name,it){it=it||selItem();const st=S.set;
  case 'autocap2':openSheet('كابشن أوتوماتيك','<p class="note" style="margin-top:0">بيسمع كلام الفيديو ويكتبه بتوقيت كل كلمة، والتوقيت بيفضل مظبوط بعد القص.</p><div class="lbl">كلمات في كل كابشن</div>'+chips('wpc',[[1,'1'],[2,'2'],[3,'3'],[4,'4'],[6,'6']],A.words)+'<div style="height:14px"></div><button class="btn" data-x="go">اكتب الكابشن</button><div style="height:8px"></div><button class="btn ghost" data-x="set">الإعدادات والمفاتيح</button>'+(hasCapKey()?'':'<p class="note">لسه محتاج تحط المفتاح.</p>'),b=>wire(b,(t,n,v)=>{if(t==='chip')A.words=+v;if(t==='btn'){if(n==='set')openSettings();else{closeSheet();autoCaptions(A.words)}}}));break;
  }}
 function punchAlt(){let k=0;S.clips.forEach((c,i)=>{const p=S.clips[i-1];if(p&&p.src===c.src&&Math.abs(p.out-c.in)>.05){k++;c.punch=k%2===1}else{k=0;c.punch=false}})}
-function setAspect(v,quiet){S.set.aspect=v;const[w,h]=ASP[v]||ASP['9:16'];if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;ctx=cv.getContext('2d')}need=4}
+function setAspect(v,quiet){S.set.aspect=v;const[w,h]=PVS(v);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;ctx=cv.getContext('2d')}need=4}
 
 /* ---------- captions sync ---------- */
 function voicedMap(){const dt=.02,n=Math.max(1,Math.ceil(S.dur/dt)),v=new Uint8Array(n);for(const c of S.clips){const s=src(c.src),a=s&&s.ana;for(let t=c.s;t<c.s+c.d;t+=dt){const i=Math.floor(t/dt);if(i>=n)break;if(!a){v[i]=1;continue}const k=Math.floor((c.in+(t-c.s)*c.speed)/a.hop);v[i]=a.db[k]>(s.thr??-50)?1:0}}return{v,dt}}
@@ -933,11 +946,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  if(a==='settings'){e.preventDefault();openSettings()}
  if(a==='addMain'){const f=await pick('#fMain');A.main.push(...f);renderAuto()}
  if(a==='addBr'){const f=await pick('#fBr');A.br.push(...f);renderAuto()}
- if(a==='addMus'){const f=await pick('#fMus');if(f[0])A.mus=f[0];renderAuto()}
+ if(a==='addMus'&&window.WATY&&WATY.musicLib){WATY.musicLib(f=>{A.mus=f;W_closeAndRender()});return}if(a==='addMus'){const f=await pick('#fMus');if(f[0])A.mus=f[0];renderAuto()}
  if(a==='rm'){const l=b.dataset.l;if(l==='mus')A.mus=null;else A[l].splice(+b.dataset.i,1);renderAuto()}});
 $('#goAuto').onclick=async()=>{initAudio();renderAuto();show('auto');if(!A.main.length){const f=await pick('#fMain');if(f.length){A.main.push(...f);renderAuto()}}};
 $('#goMan').onclick=async()=>{initAudio();const fs=await pick('#fMain');if(!fs.length)return;busy('بنجهّز الفيديو…');resetProject();const list=[];for(const f of fs){const s=await addSource(f,'main');if(s){list.push(s);S.clips.push(mkClip(s,0,s.kind==='image'?3:s.dur))}}layout();proc(false);show('editor');seek(0);bgAnalyze(list)};
 $('#goResume').onclick=()=>show('editor');
+function W_closeAndRender(){closeSheet();renderAuto()}
 async function bgAnalyze(list){for(const s of list){if(s.kind==='video'){await analyze(s);renderTL();need=3}}}
 
 /* ---------- auto pipeline ---------- */
@@ -959,7 +973,7 @@ $('#runAuto').onclick=async()=>{if(!A.main.length)return;initAudio();A.script=($
 /* ---------- export ---------- */
 const MIMES=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
 let rec=null,chunks=[],lastBlob=null;
-function restoreCv(){const[w,h]=ASP[S.set.aspect]||ASP['9:16'];cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4}
+function restoreCv(){const[w,h]=PVS(S.set.aspect);cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4}
 function openExport(){if(!S.clips.length)return toast('ضيف فيديو الأول');const ok=window.MediaRecorder&&cv.captureStream;let res=+CFG.expRes||1080,fps=+CFG.expFps||30;
  const info=()=>{const[w,h]=expSize(res);return w+'×'+h+' · '+fps+'fps · '+fmt(S.dur)};
  openSheet('تصدير','<div class="lbl" style="margin-top:0">الجودة</div>'+chips('res',[[720,'720p'],[1080,'1080p'],[1440,'2K'],[2160,'4K']],res)+'<div class="lbl">عدد الفريمات</div>'+chips('fps',[[30,'30fps'],[60,'60fps']],fps)+'<p class="note" id="xInfo">'+info()+'</p><p class="note">التصدير بيتعمل على موبايلك ومدته قد مدة الفيديو، فسيب الشاشة مفتوحة. الـ 4K محتاج موبايل قوي، ولو الفيديو الأصلي 1080 مش هيبقى أوضح.</p><div style="height:12px"></div><button class="btn" data-x="go"'+(ok?'':' disabled')+'><svg><use href="#i-export"/></svg>ابدأ التصدير</button>'+(ok?'':'<p class="note">الجهاز ده مش بيدعم التصدير.</p>'),b=>wire(b,(t,n,v)=>{if(t==='chip'){if(n==='res')res=+v;else fps=+v;CFG.expRes=res;CFG.expFps=fps;saveCfg();b.querySelector('#xInfo').textContent=info()}if(t==='btn')startExport(res,fps)}))}
@@ -974,8 +988,8 @@ function startExport(res,fps){res=res||1080;fps=fps||30;closeSheet();pause();ini
  S.exporting=true;S.sel=null;renderTools();proc(true,'بنصدّر الفيديو…');$('#pSteps').innerHTML='<li class="do"><i></i>سيب الشاشة مفتوحة لحد ما يخلص</li>';$('#pCancel').hidden=false;
  seek(0);play();expTimer=setInterval(()=>{$('#pBar').style.width=Math.round(S.t/Math.max(.1,S.dur)*100)+'%'},200)}
 let expTimer=0;
-$('#pCancel').onclick=()=>{if(!S.exporting)return;S.exporting=false;clearInterval(expTimer);pause();try{rec.onstop=null;rec.stop()}catch(e){}setAspect(S.set.aspect);cv.width=ASP[S.set.aspect][0];cv.height=ASP[S.set.aspect][1];ctx=cv.getContext('2d');proc(false);toast('اتلغى التصدير')};
-function finishExport(){S.exporting=false;clearInterval(expTimer);pause();const r=rec;r.onstop=()=>{const type=(r.mimeType||'video/webm').split(';')[0];lastBlob=new Blob(chunks,{type});const[w,h]=ASP[S.set.aspect];cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4;proc(false);showResult(type)};setTimeout(()=>{try{r.stop()}catch(e){}},300)}
+$('#pCancel').onclick=()=>{if(!S.exporting)return;S.exporting=false;clearInterval(expTimer);pause();try{rec.onstop=null;rec.stop()}catch(e){}setAspect(S.set.aspect);cv.width=PVS(S.set.aspect)[0];cv.height=PVS(S.set.aspect)[1];ctx=cv.getContext('2d');proc(false);toast('اتلغى التصدير')};
+function finishExport(){S.exporting=false;clearInterval(expTimer);pause();const r=rec;r.onstop=()=>{const type=(r.mimeType||'video/webm').split(';')[0];lastBlob=new Blob(chunks,{type});const[w,h]=PVS(S.set.aspect);cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4;proc(false);showResult(type)};setTimeout(()=>{try{r.stop()}catch(e){}},300)}
 function showResult(type){const ext=/mp4/.test(type)?'mp4':'webm';const url=URL.createObjectURL(lastBlob);const mb=(lastBlob.size/1048576).toFixed(1);
  openSheet('الفيديو جاهز','<div id="res"><video controls playsinline src="'+url+'"></video></div><p class="note" style="margin:0 0 12px">'+ext.toUpperCase()+' · '+mb+' MB</p><button class="btn" data-x="save"><svg><use href="#i-export"/></svg>احفظ أو شارك الفيديو</button><p class="note">اختار «حفظ الفيديو» أو «Save Video» عشان يتحفظ في الاستوديو.</p>'+(ext==='webm'?'<p class="note">المتصفح ده بيطلّع WebM. على الآيفون وكروم الجديد بيطلع MP4.</p>':''),b=>wire(b,async(t,n)=>{if(t!=='btn')return;try{await saveVideo(lastBlob,'waty-reel-'+Date.now()+'.'+ext)}catch(e){const m=String(e&&e.message||e);if(!/cancel/i.test(m))toast('مقدرناش نحفظ: '+m.slice(0,60))}}))}
 
@@ -991,16 +1005,16 @@ async function saveVideo(blob,name){if(!isNative||!FS){const a=document.createEl
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});await SH.share({title:'واتي موبيل',files:[uri],dialogTitle:'احفظ أو شارك الفيديو'})}
 
 const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('WatyAudio','extract',o)}:null;
-async function nativeAudio(file){const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
+async function nativeAudio(file){if(file.isPath&&file.path){const r=await WA.extract({path:file.path});return b64ToBuf(r.data)}const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
-function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.7.0 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.8.0 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}
 function saveCfg(){try{localStorage.setItem('waty-cfg',JSON.stringify(CFG))}catch(e){}}
 const hasCapKey=()=>CFG.capProv==='groq'?!!CFG.key:!!CFG.elKey;
-function openSettings(){const th=root.dataset.theme&&(()=>{try{return localStorage.getItem('waty-theme')}catch(e){return null}})()?root.dataset.theme:'auto';openSheet('الإعدادات',(window.WATY&&WATY.licSettings?WATY.licSettings().replace('<div class="lbl">','<div class="lbl" style="margin-top:0">'):'')+'<div class="lbl">لغة التطبيق</div><div class="chips" data-n="ul" data-nt><button class="chip'+(LANG==='ar'?' on':'')+'" data-v="ar">العربية</button><button class="chip'+(LANG==='en'?' on':'')+'" data-v="en">English</button></div><div class="lbl">المظهر</div>'+chips('th',[['light','فاتح'],['dark','غامق'],['auto','تلقائي']],th)+'<div class="lbl">مفتاح ElevenLabs</div><input class="inp" id="ek" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="sk_…" value="'+esc(CFG.elKey)+'"><p class="note">بيشغّل الكابشن وعزل الصوت والتعليق الصوتي. طلّعه من <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io ← API Keys</a>.</p><div class="lbl">الكابشن الأوتوماتيك يستخدم</div>'+chips('cp',[['eleven','ElevenLabs Scribe'],['groq','Groq Whisper']],CFG.capProv)+'<div class="lbl">مفتاح Groq (لو اخترت Groq)</div><input class="inp" id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="gsk_…" value="'+esc(CFG.key)+'"><div class="lbl">موديل Groq</div>'+chips('gm',[['whisper-large-v3','Large v3 · الأدق'],['whisper-large-v3-turbo','Turbo · أسرع']],CFG.model)+'<div class="lbl">لغة الكلام</div>'+chips('gl',[['ar','عربي'],['en','إنجليزي'],['auto','تلقائي']],CFG.lang)+'<p class="note">المفاتيح بتتحفظ على موبايلك بس.</p><div class="lbl">الصوت</div><button class="btn ghost" data-x="beep">جرّب الصوت</button><p class="note">لو مسمعتش صوت، علّي صوت الموبايل.</p><div class="lbl">معلومات للدعم</div><p class="note" dir="ltr" style="text-align:left;word-break:break-all" data-nt>'+esc(diag())+'</p><div style="height:10px"></div><button class="btn" data-x="save">احفظ</button>',b=>{if(window.WATY&&WATY.licWire)WATY.licWire(b);wire(b,(t,n,v)=>{if(t==='chip'){if(n==='ul'){setLang(v);return}if(n==='th'){setTheme(v);return}if(n==='gm')CFG.model=v;else if(n==='cp')CFG.capProv=v;else CFG.lang=v}if(t==='btn'&&n==='beep'){beep();return}if(t==='btn'){CFG.key=b.querySelector('#gk').value.trim();CFG.elKey=b.querySelector('#ek').value.trim();VOICES=null;saveCfg();closeSheet();toast('اتحفظت الإعدادات');if($('#auto').classList.contains('on'))renderAuto()}})})}
+function openSettings(){const th=root.dataset.theme&&(()=>{try{return localStorage.getItem('waty-theme')}catch(e){return null}})()?root.dataset.theme:'auto';openSheet('الإعدادات',(window.WATY&&WATY.licSettings?WATY.licSettings().replace('<div class="lbl">','<div class="lbl" style="margin-top:0">'):'')+'<div class="lbl">وضع الأداء</div>'+chips('lite',[['auto','تلقائي'],['on','موبايل ضعيف (أخف)'],['off','عادي']],CFG.lite||'auto')+'<p class="note">'+(LITE?'شغال دلوقتي: الوضع الأخف. ':'')+'بيتطبق لما تقفل التطبيق وتفتحه تاني.</p><div class="lbl">لغة التطبيق</div><div class="chips" data-n="ul" data-nt><button class="chip'+(LANG==='ar'?' on':'')+'" data-v="ar">العربية</button><button class="chip'+(LANG==='en'?' on':'')+'" data-v="en">English</button></div><div class="lbl">المظهر</div>'+chips('th',[['light','فاتح'],['dark','غامق'],['auto','تلقائي']],th)+'<div class="lbl">مفتاح ElevenLabs</div><input class="inp" id="ek" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="sk_…" value="'+esc(CFG.elKey)+'"><p class="note">بيشغّل الكابشن وعزل الصوت والتعليق الصوتي. طلّعه من <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io ← API Keys</a>.</p><div class="lbl">الكابشن الأوتوماتيك يستخدم</div>'+chips('cp',[['eleven','ElevenLabs Scribe'],['groq','Groq Whisper']],CFG.capProv)+'<div class="lbl">مفتاح Groq (لو اخترت Groq)</div><input class="inp" id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="gsk_…" value="'+esc(CFG.key)+'"><div class="lbl">موديل Groq</div>'+chips('gm',[['whisper-large-v3','Large v3 · الأدق'],['whisper-large-v3-turbo','Turbo · أسرع']],CFG.model)+'<div class="lbl">لغة الكلام</div>'+chips('gl',[['ar','عربي'],['en','إنجليزي'],['auto','تلقائي']],CFG.lang)+'<p class="note">المفاتيح بتتحفظ على موبايلك بس.</p><div class="lbl">الصوت</div><button class="btn ghost" data-x="beep">جرّب الصوت</button><p class="note">لو مسمعتش صوت، علّي صوت الموبايل.</p><div class="lbl">معلومات للدعم</div><p class="note" dir="ltr" style="text-align:left;word-break:break-all" data-nt>'+esc(diag())+'</p><div style="height:10px"></div><button class="btn" data-x="save">احفظ</button>',b=>{if(window.WATY&&WATY.licWire)WATY.licWire(b);wire(b,(t,n,v)=>{if(t==='chip'&&n==='lite'){CFG.lite=v;saveCfg();toast('اقفل التطبيق وافتحه تاني');return}if(t==='chip'){if(n==='ul'){setLang(v);return}if(n==='th'){setTheme(v);return}if(n==='gm')CFG.model=v;else if(n==='cp')CFG.capProv=v;else CFG.lang=v}if(t==='btn'&&n==='beep'){beep();return}if(t==='btn'){CFG.key=b.querySelector('#gk').value.trim();CFG.elKey=b.querySelector('#ek').value.trim();VOICES=null;saveCfg();closeSheet();toast('اتحفظت الإعدادات');if($('#auto').classList.contains('on'))renderAuto()}})})}
 function busy(t){proc(true,t);$('#pCancel').hidden=true;$('#pSteps').innerHTML='';$('#pBar').style.width='0%'}
 
 /* ---------- ElevenLabs ---------- */
@@ -1089,7 +1103,7 @@ CAPP.forEach(p=>EN[p[1]]=p[2]);Object.assign(EN,{'ألوان':'Colors','لون �
 if(LANG==='en')setLang('en');
 window.WATY=Object.assign(window.WATY||{},{S,A,CFG,src,cv,$,esc,clamp,nid,toast,openSheet,closeSheet,wire,chips,tog,sl,pct,edit,hist,renderAll,renderTL,renderTools,seek,pause,play,pick,addSource,EN,ENS,T:k=>T(k),need:()=>{need=4},TOOLS,setShClose:f=>{shOnClose=f},GLrender:(o)=>glThumb(o),fmt,isNative,NP:(a,b,c)=>NP(a,b,c),FS:()=>FS,SH:()=>SH,ease,easeIO,proc,busy:t=>busy(t),errMsg,showErr,wordTimes});
 Object.defineProperty(WATY,'ctx',{get(){return ctx},configurable:true});Object.defineProperty(WATY,'LANG',{get(){return LANG},configurable:true});
-window.WATY.more={initAudio:()=>initAudio(),get AC(){return AC},decodeVideoAudio,saveVideo,glThumb,grabFrame,layout,clipAt,item,PRESETS,PRESET_N,ADJ0,gradeVec,get GL_OK(){return GL_OK},bufSource,ASP,frame:()=>frame()};
+window.WATY.more={initAudio:()=>initAudio(),get AC(){return AC},decodeVideoAudio,saveVideo,glThumb,grabFrame,layout,clipAt,item,PRESETS,PRESET_N,ADJ0,gradeVec,get GL_OK(){return GL_OK},bufSource,ASP,frame:()=>frame(),resetProject:()=>resetProject(),show:v=>show(v),mkClip:(s,a,b)=>mkClip(s,a,b),bgAnalyze:l=>bgAnalyze(l),setAspect:(v,q)=>setAspect(v,q),applyAudio:()=>applyAudio(),analyze:s=>analyze(s),snap:()=>snap(),restoreSnap:x=>restore(x),H,pathFile,LITE,wavFile:(b)=>wavFile(b),get cur(){return cur}};
 window.__waty={S,A,decodeVideoAudio,aacFromMp4,addSource,keeps,analyze,syncScript,renderAll,seek,play,pause,act,panel};
 }
 </script>
@@ -1097,6 +1111,9 @@ window.__waty={S,A,decodeVideoAudio,aacFromMp4,addSource,keeps,analyze,syncScrip
 <script src="js/layers-ui.js"></script>
 <script src="js/extras.js"></script>
 <script src="js/more.js"></script>
+<script src="js/project.js"></script>
+<script src="js/music.js"></script>
 <script src="js/license.js"></script>
+<script src="js/chat.js"></script>
 </body>
 </html>
