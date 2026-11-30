@@ -690,3 +690,36 @@ Object.assign(W.EN, {
   'لوير ثيرد': 'Lower third', 'شريط تقدم': 'Progress', 'عداد أرقام': 'Counter', 'ستيكر وإيموجي': 'Sticker', 'سوشيال': 'Social', 'سبليت سكرين وصورة في صورة': 'Split / PiP', 'قبل وبعد': 'Before / after', 'إشعار': 'Notification', 'شات': 'Chat', 'ظهور اللوجو': 'Logo reveal'
 });
 })();
+
+/* ---------- full-screen preview ---------- */
+(() => {
+  const W = window.WATY; if (!W) return; const S = W.S; const tr = (a, e) => W.LANG === 'en' ? e : a;
+  const stage = document.querySelector('#editor .stage'); if (!stage) return;
+  const btn = document.createElement('button'); btn.className = 'fsbtn'; btn.setAttribute('aria-label', tr('ملء الشاشة', 'Full screen'));
+  btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'; stage.appendChild(btn);
+  const bar = document.createElement('div'); bar.className = 'fsbar';
+  bar.innerHTML = '<button class="fsb" data-f="play"></button><span class="fst" dir="ltr"></span><input type="range" dir="ltr" min="0" max="1" step="0.01" value="0" class="fsr"><button class="fsb" data-f="x" aria-label="' + tr('خروج', 'Exit') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>';
+  stage.appendChild(bar); const tap = document.createElement('div'); tap.className = 'fstap'; stage.appendChild(tap);
+  const ICP = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>', ICS = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+  let on = false, hideT = 0, drag = false; const r = bar.querySelector('.fsr'), tm = bar.querySelector('.fst'), pb = bar.querySelector('[data-f=play]');
+  const SB = (m) => { try { if (W.isNative) W.NP('StatusBar', m, {}).catch(() => {}); } catch (e) {} };
+  const show = () => { bar.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(() => { if (S.playing && !drag) bar.classList.remove('on'); }, 2800); };
+  const loop = () => { if (!on) return; pb.innerHTML = S.playing ? ICS : ICP; r.max = Math.max(.01, S.dur); if (!drag) r.value = S.t; tm.textContent = W.fmt(S.t) + ' / ' + W.fmt(S.dur); requestAnimationFrame(loop); };
+  function enter() { if (!S.clips.length) return; on = true; stage.classList.add('fs'); document.body.classList.add('fsmode'); SB('hide'); try { if (document.documentElement.requestFullscreen && !W.isNative) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {} show(); loop(); W.need(); }
+  function exit() { on = false; stage.classList.remove('fs'); document.body.classList.remove('fsmode'); bar.classList.remove('on'); SB('show'); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {} W.need(); }
+  btn.addEventListener('click', e => { e.stopPropagation(); enter(); });
+  tap.addEventListener('click', () => { if (bar.classList.contains('on') && !S.playing) { W.play(); show(); } else if (bar.classList.contains('on')) { W.pause(); show(); } else show(); });
+  pb.addEventListener('click', e => { e.stopPropagation(); if (S.playing) W.pause(); else { if (S.t >= S.dur - .05) W.seek(0); W.play(); } show(); });
+  bar.querySelector('[data-f=x]').addEventListener('click', e => { e.stopPropagation(); exit(); });
+  r.addEventListener('pointerdown', () => { drag = true; if (S.playing) W.pause(); }); r.addEventListener('input', () => { W.seek(+r.value); show(); }); const up = () => { drag = false; show(); }; r.addEventListener('pointerup', up); r.addEventListener('change', up);
+  document.addEventListener('keydown', e => { if (on && e.key === 'Escape') exit(); });
+  document.addEventListener('fullscreenchange', () => { if (on && !document.fullscreenElement && !W.isNative) exit(); });
+  const css = document.createElement('style');
+  css.textContent = '.fsbtn{position:absolute;bottom:16px;inset-inline-end:16px;width:38px;height:38px;border-radius:12px;border:0;background:rgba(0,0,0,.5);color:#fff;display:grid;place-items:center;z-index:4}.fsbtn svg{width:20px;height:20px}' +
+    '.stage.fs{position:fixed;inset:0;z-index:85;background:#000;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}.stage.fs #cv{border-radius:0;box-shadow:none;max-height:100vh;max-width:100vw}.stage.fs .fsbtn,.stage.fs .hint{display:none}' +
+    '.fstap{display:none}.stage.fs .fstap{display:block;position:absolute;inset:0;z-index:2}.fsbar{display:none}.stage.fs .fsbar{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:3;align-items:center;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.75));opacity:0;transition:opacity .25s;pointer-events:none}' +
+    '.stage.fs .fsbar.on{opacity:1;pointer-events:auto}.fsb{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center;flex:none}.fsb svg{width:22px;height:22px}.fst{color:#fff;font-size:13px;font-weight:700;flex:none}.fsr{flex:1;accent-color:#B53CF5}';
+  document.head.appendChild(css);
+  W.fullscreen = { enter, exit };
+  Object.assign(W.EN, { 'ملء الشاشة': 'Full screen' });
+})();
