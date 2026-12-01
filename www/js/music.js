@@ -116,13 +116,13 @@ async function loadSite() {
   return siteList;
 }
 function lib(done, tab) {
-  tab = tab || 'gen'; const seeds = {};
+  tab = tab || localStorage.getItem('waty.mtab') || 'gen'; const seeds = {};
   const row = (key, name, sub, extra) => '<div class="mrow"><button class="mpv" data-pv="' + key + '">▶</button><div class="mtx"><b data-nt>' + esc(name) + '</b><small data-nt>' + esc(sub || '') + '</small></div>' + (extra || '') + '<button class="chip" data-use="' + key + '">' + tr('ضيف', 'Add') + '</button></div>';
   const body = async () => {
     let h = W.chips('tab', [['gen', tr('مزيكا واتي (مجانية)', 'Waty music (free)')], ['site', tr('من الموقع', 'From the site')], ['phone', tr('من الموبايل', 'From your phone')]], tab) + '<div style="height:10px"></div>';
     if (tab === 'gen') h += '<p class="note" style="margin-top:0">' + tr('بتتعمل على موبايلك بطول الفيديو، ومجانية تستخدمها في أي مكان من غير حقوق. دوس ▶ تسمع، و🎲 لنسخة تانية من نفس الستايل.', 'Made on your phone to fit the video length, free to use anywhere. ▶ to listen, 🎲 for another version of the style.') + '</p>' + STY.map(x => row('g:' + x[0], en() ? x[2] : x[1], x[3] + ' BPM', '<button class="mpv" data-dice="' + x[0] + '" aria-label="' + tr('نسخة تانية', 'Another version') + '">🎲</button>')).join('');
     else if (tab === 'site') { const l = await loadSite(); h += l.length ? l.map((x, i) => row('s:' + i, x.title, [x.artist, x.mood, x.dur ? W.fmt(x.dur) : ''].filter(Boolean).join(' · '))).join('') : '<p class="note">' + tr('مفيش مزيكا على الموقع لسه. صاحب التطبيق يقدر يرفع ملف music.json على موقعه وفيه لينكات المزيكا.', 'No music on the site yet. The app owner can upload a music.json file with the track links.') + '</p>'; }
-    else h += '<p class="note" style="margin-top:0">' + tr('اختار ملف واحد أو كذا ملف مرة واحدة (دوس مطوّل لاختيار أكتر من واحد)، وهتظهر هنا تسمعها قبل ما تضيف.', 'Pick one or several files at once (long-press to select more); they show up here so you can listen before adding.') + '</p><button class="btn ghost" data-x="pickm">' + tr('اختار مزيكا من الموبايل', 'Pick music from your phone') + '</button><div id="mph"></div>';
+    else h += '<p class="note" style="margin-top:0">' + tr('اختار ملف واحد أو كذا ملف مرة واحدة (دوس مطوّل لاختيار أكتر من واحد)، وهتظهر هنا تسمعها قبل ما تضيف.', 'Pick one or several files at once (long-press to select more); they show up here so you can listen before adding.') + '</p><button class="btn ghost" data-x="pickm">' + tr('اختار مزيكا من الموبايل', 'Pick music from your phone') + '</button><div id="mph"></div>'; if (tab === 'phone') { const rec = await recentAll(); phoneFiles = rec.map(x => new File([x.blob], x.name, { type: x.type || 'audio/mpeg' })); if (rec.length) h += '<div class="lbl">' + tr('آخر مزيكا استخدمتها', 'Recent music') + '</div>' + phoneFiles.map((f, i) => row('p:' + i, f.name, (f.size / 1048576).toFixed(1) + ' MB', done ? '' : '<button class="chip" data-lay="' + i + '">' + tr('طبقة صوت', 'Audio layer') + '</button>')).join(''); }
     return h;
   };
   let phoneFiles = [];
@@ -142,8 +142,8 @@ function lib(done, tab) {
       const lay = e.target.closest('[data-lay]'); if (lay) { const f = phoneFiles[+lay.dataset.lay]; if (f) return useFile(f, 'layer', done); }
     });
     W.wire(b, async (t, n, v) => {
-      if (t === 'chip' && n === 'tab') { stopPreview(); tab = v; await render(b); return; }
-      if (t === 'btn' && n === 'pickm') { const inp = document.querySelector('#fMus'); inp.multiple = true; let fs = []; try { fs = await W.pick('#fMus'); } finally { inp.multiple = false; } if (!fs.length) return; phoneFiles = fs; stopPreview();
+      if (t === 'chip' && n === 'tab') { stopPreview(); tab = v; try { localStorage.setItem('waty.mtab', v); } catch (e) {} await render(b); return; }
+      if (t === 'btn' && n === 'pickm') { const inp = document.querySelector('#fMus'); inp.multiple = true; let fs = []; try { fs = await W.pick('#fMus'); } finally { inp.multiple = false; } if (!fs.length) return; phoneFiles = fs; recentAdd(fs); stopPreview();
         b.querySelector('#mph').innerHTML = '<p class="note">' + tr('دوس ▶ تسمع أي واحد، وبعدين ضيف اللي يعجبك.', 'Press ▶ to listen to any of them, then add the one you like.') + '</p>' + fs.map((f, i) => row('p:' + i, f.name, (f.size / 1048576).toFixed(1) + ' MB', done ? '' : '<button class="chip" data-lay="' + i + '">' + tr('طبقة صوت', 'Audio layer') + '</button>')).join(''); }
     });
   });
