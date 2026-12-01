@@ -723,3 +723,50 @@ Object.assign(W.EN, {
   W.fullscreen = { enter, exit };
   Object.assign(W.EN, { 'ملء الشاشة': 'Full screen' });
 })();
+
+/* ---------- black gaps on the main track, side scrollbar, animated text gallery ---------- */
+(() => {
+  const W = window.WATY; if (!W || !W.more) return; const S = W.S, M = W.more, L = W.L, tr = (a, e) => W.LANG === 'en' ? e : a;
+  let making = null;
+  const blankSrc = () => S.sources.find(s => s.role === 'blank');
+  async function ensureBlank() { if (blankSrc() || making) return making; making = (async () => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 32, 32); const bl = await new Promise(r => c.toBlob(r, 'image/png')); const s = await W.addSource(new File([bl], tr('مسافة سودا', 'Black gap') + '.png', { type: 'image/png' }), 'blank'); making = null; return s; })(); return making; }
+  setInterval(() => { if (S.clips.length && !blankSrc()) ensureBlank(); }, 1500);
+  W.isBlank = c => { const s = W.src(c.src); return !!(s && s.role === 'blank'); };
+  W.blankClip = g => { const s = blankSrc(); if (!s) { ensureBlank(); return null; } const c = M.mkClip(s, 0, g); c.vol = 0; return c; };
+  const T = W.TOOLS; T.clip.splice(1, 0, ['gapb', 'مسافة سودا قبله', 'left', 'a']); W.renderTools();
+  Object.assign(W.EN, { 'مسافة سودا قبله': 'Black gap before' });
+  const prev = W.panel;
+  W.panel = async (name, it) => {
+    if (name === 'gapb') { const c = S.sel && S.clips.find(x => x.id === S.sel.id); if (!c) return; await ensureBlank(); W.hist(); const i = S.clips.indexOf(c), p = S.clips[i - 1]; let gp = p && W.isBlank(p) ? p : null;
+      W.openSheet(tr('مسافة سودا قبل الكليب', 'Black gap before the clip'), '<p class="note" style="margin-top:0">' + tr('بتبعد الكليب لقدام وتسيب مكانه أسود. وتقدر كمان تسحب الكليب نفسه يمين وشمال بعد ما تختاره.', 'Pushes the clip later and leaves black before it. You can also drag the selected clip left and right.') + '</p>' + W.sl('g', tr('المدة', 'Length'), 0, 10, .05, gp ? gp.out - gp.in : 0, v => (+v).toFixed(2) + 's'), b => W.wire(b, (t, n, v) => { if (t !== 'range') return;
+        if (v > .04) { if (!gp) { gp = W.blankClip(v); if (!gp) return; S.clips.splice(S.clips.indexOf(c), 0, gp); } gp.in = 0; gp.out = v; } else if (gp) { S.clips = S.clips.filter(x => x !== gp); gp = null; }
+        M.layout(); W.renderTL(); W.seek(c.s + .01); const o = b.querySelector('[data-o=g]'); if (o) o.textContent = (+v).toFixed(2) + 's'; })); return; }
+    if (name === 'tgal') return gallery();
+    return prev(name, it);
+  };
+  // side scrollbar for the timeline rows (fingers only scroll sideways)
+  const tl = document.getElementById('tl'), wrap = tl && tl.parentNode;
+  if (wrap) { const bar = document.createElement('div'); bar.className = 'vbar'; bar.innerHTML = '<i></i>'; wrap.appendChild(bar); const th = bar.firstChild;
+    const upd = () => { const h = tl.clientHeight, sh = tl.scrollHeight; if (sh <= h + 4) { bar.style.display = 'none'; return; } bar.style.display = ''; const bh = bar.clientHeight, t = Math.max(24, bh * h / sh); th.style.height = t + 'px'; th.style.top = ((bh - t) * tl.scrollTop / (sh - h)) + 'px'; };
+    tl.addEventListener('scroll', upd); setInterval(upd, 700);
+    let y0 = null, s0 = 0; bar.addEventListener('pointerdown', e => { y0 = e.clientY; s0 = tl.scrollTop; bar.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); });
+    bar.addEventListener('pointermove', e => { if (y0 == null) return; const k = (tl.scrollHeight - tl.clientHeight) / Math.max(1, bar.clientHeight - th.clientHeight); tl.scrollTop = s0 + (e.clientY - y0) * k; });
+    const end = () => { y0 = null; }; bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end); }
+  // animated text gallery
+  const WORDS = ['ترند', 'رائع', 'بداية', 'Today', 'CINEMA', 'القمر', 'اقتباسات', 'ZEST', 'الصيف', 'Wow', 'واتي', 'NEW', 'تابعني', 'Nostalgia', 'خصم', 'LIVE'];
+  const ANI = ['pop', 'typewriter', 'bounce', 'slideUp', 'zoomIn', 'blurIn', 'flip', 'wave', 'glitch', 'drop', 'stretch', 'spin', 'elastic', 'rise', 'swing', 'fade'];
+  const FONTS = ['Cairo', 'Lalezar', 'Rakkas', 'Reem Kufi', 'Changa', 'Marhey', 'Lemonada', 'Aref Ruqaa'];
+  function presets() { const st = L.TSTY.map(x => x[0]), an = Object.keys(L.ANIMS), lp = ['none', 'pulse', 'float', 'wiggle']; const out = [];
+    for (let i = 0; i < 32; i++) out.push({ text: WORDS[i % WORDS.length], style: st[i % st.length], anim: an.includes(ANI[i % ANI.length]) ? ANI[i % ANI.length] : an[(i * 7) % an.length], loop: lp[i % 4], font: FONTS[i % FONTS.length] }); return out; }
+  function mkLayer(p) { const l = L.newLayer('text', { text: p.text }); L.applyStyle(l, p.style); l.font = p.font; l.anim = Object.assign({}, l.anim, { in: p.anim, out: 'fade', loop: p.loop, inD: .7, outD: .3 }); return l; }
+  function gallery() { const P = presets(); if (W.ensureFont) FONTS.forEach(f => { try { W.ensureFont(f); } catch (e) {} });
+    W.openSheet(tr('معرض النصوص', 'Text gallery'), '<p class="note" style="margin-top:0">' + tr('دوس على أي شكل يتحط على الفيديو، وبعدين غيّر الكلام.', 'Tap a look to add it, then change the words.') + '</p><div class="tgal">' + P.map((p, i) => '<button class="tg" data-i="' + i + '"><canvas width="200" height="120"></canvas></button>').join('') + '</div>', b => {
+      const cvs = [...b.querySelectorAll('.tg canvas')], LS = P.map(p => { const l = mkLayer(p); l.x = .5; l.y = .5; l.scale = 1; l.size = .2; l.start = 0; l.dur = 2.4; return l; }); let run = true; const t0 = performance.now();
+      const loop = () => { if (!run || !b.isConnected || !document.querySelector('#sheet.on')) return; const t = ((performance.now() - t0) / 1000) % 2.6; cvs.forEach((c, i) => { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#1a1530'; g.fillRect(0, 0, 200, 120); g.save(); try { L.RENDER.text(g, LS[i], 200, 120, Math.min(t, 2.35), []); } catch (e) {} g.restore(); }); requestAnimationFrame(loop); }; loop();
+      W.setShClose(() => { run = false; });
+      b.addEventListener('click', e => { const x = e.target.closest('.tg'); if (!x) return; run = false; const l = mkLayer(P[+x.dataset.i]); l.row = L.pickRow(l.start, l.start + l.dur); L.addLayer(l); W.panel('ledit'); });
+    }); }
+  T.none.splice(T.none.findIndex(x => x[0] === 'ltext') + 1, 0, ['tgal', 'معرض النصوص', 'spark', 'a']); W.renderTools();
+  Object.assign(W.EN, { 'معرض النصوص': 'Text gallery' });
+  const css = document.createElement('style'); css.textContent = '.tgal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tg{padding:0;border:0;border-radius:12px;overflow:hidden;background:#1a1530}.tg canvas{width:100%;display:block}'; document.head.appendChild(css);
+})();
