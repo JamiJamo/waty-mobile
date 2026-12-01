@@ -1,0 +1,20 @@
+import { chromium } from 'playwright';
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const root='/home/claude/waty-app/www';
+const srv=http.createServer((q,r)=>{const f=path.join(root,decodeURIComponent(q.url.split('?')[0]).replace(/\/$/,'/index.html'));fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);r.end();return}r.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'application/octet-stream'});r.end(d)})}).listen(8156,'127.0.0.1');
+const b=await chromium.launch();const pg=await b.newPage({viewport:{width:400,height:860}});pg.on('pageerror',e=>console.log('ERR',e.message));
+const sent=[];
+await pg.route(/workers\.dev|lic\.mostafadiaa/,async rt=>{const u=rt.request().url();const body=rt.request().postDataJSON?.()||{};let res={status:'pending',exp:0,now:Date.now()};
+ if(u.includes('/api/chat/sync'))res={now:Date.now(),msgs:[],c:{me:{uid:'me00000000',name:'مصطفى'},pub:[{id:9,room:'pub',from:'p1',dev:'pc',nick:'Ahmed 💻',text:'سلام',t:Date.now()}],dm:[{id:3,room:'dm',from:'p2',with:'p2',nick:'Sara 📱',text:'إزيك؟',t:Date.now()}],people:body.c&&body.c.people?[{uid:'p1',nick:'Ahmed 💻'},{uid:'p2',nick:'Sara 📱'}]:undefined,del:[]}};
+ if(u.includes('/api/c/send')){sent.push(body);res={ok:true,id:10,t:Date.now()}}
+ rt.fulfill({status:200,contentType:'application/json',body:JSON.stringify(res)})});
+await pg.route(/^https:\/\/(?!waty-license|lic\.)/,rt=>rt.abort());
+await pg.goto('http://127.0.0.1:8156/index.html');await pg.waitForTimeout(1500);await pg.evaluate(()=>document.querySelectorAll('.lic-ov').forEach(x=>x.classList.remove('on')));
+await pg.evaluate(()=>WATY.openChat());await pg.waitForTimeout(800);
+await pg.evaluate(()=>[...document.querySelectorAll('[data-n=ct] .chip')].find(x=>x.dataset.v==='dm').click());await pg.waitForTimeout(1500);
+console.log('dm list',await pg.evaluate(()=>[...document.querySelectorAll('.cper b')].map(x=>x.textContent).join(' | ')));
+await pg.evaluate(()=>document.querySelector('[data-peer=p2]').click());await pg.waitForTimeout(300);
+await pg.fill('[data-cin]','تمام وانت');await pg.evaluate(()=>document.querySelector('[data-x=send]').click());await pg.waitForTimeout(800);
+console.log('sent',JSON.stringify(sent.map(x=>[x.to,x.text])));await pg.screenshot({path:'/tmp/c1.png'});
+await pg.evaluate(()=>[...document.querySelectorAll('[data-n=ct] .chip')].find(x=>x.dataset.v==='room').click());await pg.waitForTimeout(300);console.log('room names',await pg.evaluate(()=>[...document.querySelectorAll('.cm b')].map(x=>x.textContent).join()));
+await b.close();srv.close();

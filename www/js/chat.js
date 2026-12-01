@@ -5,9 +5,10 @@
 const W = window.WATY; if (!W || !W.lic) return;
 const esc = W.esc, en = () => W.LANG === 'en', tr = (a, e) => en() ? e : a;
 const KEY = 'wm_chat';
-const C = Object.assign({ priv: [], pub: [], last: 0, ps: 0, readP: 0, readR: 0, me: null, key: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, C, { priv: C.priv.slice(-200), pub: C.pub.slice(-150) }))); } catch (e) {} };
+const C = Object.assign({ priv: [], pub: [], dm: [], last: 0, ps: 0, ds: 0, readP: 0, readR: 0, readD: 0, me: null, key: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, C, { priv: C.priv.slice(-200), pub: C.pub.slice(-150), dm: (C.dm || []).slice(-300) }))); } catch (e) {} };
 if (!/^[0-9a-f]{32}$/.test(C.key || '')) { const a = new Uint8Array(16); crypto.getRandomValues(a); C.key = [...a].map(x => x.toString(16).padStart(2, '0')).join(''); save(); }
+let peer = null, people = []; if (!C.dm) C.dm = [];
 let open = false, tab = 'sup', timer = null, busy = false, roomErr = '', off = false;
 
 const ERR = { no_license: ['الروم للمشتركين بس', 'The room is for subscribers only'], no_name: ['اختار اسم للروم الأول', 'Choose a room name first'], muted: ['استنى شوية قبل ما تبعت تاني', 'Wait a little before sending again'],
@@ -19,15 +20,16 @@ const errTxt = e => { const k = typeof e === 'string' ? e : (e && e.error) || ''
 async function sync() {
   if (busy) return; const m = W.lic.machine(); if (!m) return; busy = true;
   try {
-    const j = await W.lic.post('/api/chat/sync', { machine: m, nick: W.lic.name(), since: C.last || 0, c: { key: C.key, ps: C.ps || 0 } });
+    const j = await W.lic.post('/api/chat/sync', { machine: m, nick: W.lic.name(), since: C.last || 0, c: { key: C.key, ps: C.ps || 0, ds: C.ds || 0, people: open && tab === 'dm' ? 1 : 0 } });
     if (j.off) { off = true; return; } off = false; if (j.error) return;
     for (const x of j.msgs || []) { if (!C.priv.some(y => y.id === x.id)) C.priv.push(x); C.last = Math.max(C.last, x.id); }
     const c = j.c; roomErr = c && c.error ? c.error : '';
-    if (c && !c.error) { C.me = c.me; for (const x of c.pub || []) { if (!C.pub.some(y => y.id === x.id)) C.pub.push(x); C.ps = Math.max(C.ps, x.id); } if (c.del && c.del.length) C.pub = C.pub.filter(x => !c.del.includes(x.id)); C.pin = c.pin || null; }
+    if (c && !c.error) { C.me = c.me; for (const x of c.pub || []) { if (!C.pub.some(y => y.id === x.id)) C.pub.push(x); C.ps = Math.max(C.ps, x.id); } if (c.del && c.del.length) C.pub = C.pub.filter(x => !c.del.includes(x.id)); C.pin = c.pin || null;
+      for (const x of c.dm || []) { if (!C.dm.some(y => y.id === x.id)) C.dm.push(x); C.ds = Math.max(C.ds, x.id); } if (c.people) people = c.people; }
     save(); badge(); if (open) paint(false);
   } catch (e) { /* offline */ } finally { busy = false; }
 }
-const unread = () => C.priv.filter(x => x.dir !== 'in' && x.id > (C.readP || 0)).length + (C.me ? C.pub.filter(x => x.from !== C.me.uid && x.id > (C.readR || 0)).length : 0);
+const unread = () => C.priv.filter(x => x.dir !== 'in' && x.id > (C.readP || 0)).length + (C.me ? C.pub.filter(x => x.from !== C.me.uid && x.id > (C.readR || 0)).length + C.dm.filter(x => x.from !== C.me.uid && x.id > (C.readD || 0)).length : 0);
 function badge() { const n = unread(); document.querySelectorAll('[data-chat-badge]').forEach(b => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n || open; }); }
 const time = t => new Date(t).toLocaleTimeString(en() ? 'en-GB' : 'ar-EG', { hour: 'numeric', minute: '2-digit' });
 function msgHTML(list, mineFn, nameFn) {
@@ -41,6 +43,15 @@ function paint(scroll) {
   let html = '';
   if (off) html = '<p class="note">' + errTxt('chat_off') + '</p>';
   else if (tab === 'sup') { html = msgHTML(C.priv, x => x.dir === 'in', x => x.dir === 'all' ? tr('📢 واتي', '📢 Waty') : x.dir === 'out' ? tr('واتي', 'Waty') : ''); C.readP = C.last; }
+  else if (tab === 'dm') {
+    const me = C.me || {};
+    if (roomErr) html = '<p class="note">' + errTxt(roomErr) + '</p>';
+    else if (peer) { const th = C.dm.filter(x => x.with === peer.uid); html = '<button class="chip" data-back="1">← ' + tr('كل المحادثات', 'All chats') + '</button><div class="cpeer">' + esc(peer.nick) + '</div>' + msgHTML(th, x => x.from === me.uid, null); C.readD = Math.max(C.readD || 0, ...th.map(x => x.id), 0); }
+    else { const conv = {}; C.dm.forEach(x => { const k = x.with; if (!conv[k] || conv[k].id < x.id) conv[k] = x; }); const nickOf = {}; C.dm.forEach(x => { if (x.from !== me.uid && x.nick) nickOf[x.with] = x.nick; }); people.forEach(p => { nickOf[p.uid] = p.nick; });
+      const ids = Object.keys(conv).sort((a, b) => conv[b].id - conv[a].id);
+      html = '<p class="note" style="margin:4px 8px">' + tr('📱 = من الموبايل، 💻 = من الكمبيوتر', '📱 = on a phone, 💻 = on a computer') + '</p>' + (ids.length ? '<div class="lbl" style="margin:6px 8px">' + tr('المحادثات', 'Chats') + '</div>' + ids.map(k => { const x = conv[k], un = C.dm.some(y => y.with === k && y.from !== me.uid && y.id > (C.readD || 0)); return '<button class="cper" data-peer="' + esc(k) + '" data-nick="' + esc(nickOf[k] || k) + '"><b>' + esc(nickOf[k] || k) + (un ? ' 🔴' : '') + '</b><small dir="auto">' + esc((x.text || '').slice(0, 50)) + '</small></button>'; }).join('') : '') +
+        '<div class="lbl" style="margin:10px 8px 6px">' + tr('أونلاين دلوقتي', 'Online now') + '</div>' + (people.length ? people.map(p => '<button class="cper" data-peer="' + esc(p.uid) + '" data-nick="' + esc(p.nick) + '"><b style="color:' + esc(p.color || 'inherit') + '">' + esc(p.nick) + '</b></button>').join('') : '<p class="note" style="margin:0 8px">' + tr('مفيش حد أونلاين دلوقتي.', 'Nobody is online right now.') + '</p>'); }
+  }
   else {
     if (roomErr) html = '<p class="note">' + errTxt(roomErr) + '</p>';
     else { const me = C.me || {}; if (C.pin && C.pin.text) html += '<div class="cpin">📌 ' + esc(C.pin.text) + '</div>';
@@ -52,19 +63,21 @@ function paint(scroll) {
 async function send(b) {
   const i = b.querySelector('[data-cin]'); const text = (i.value || '').trim(); if (!text) return; const note = b.querySelector('[data-cnote]'); note.textContent = '';
   const m = W.lic.machine(); if (!m) { note.textContent = errTxt('bad_machine'); return; } i.disabled = true;
-  try { const j = tab === 'sup' ? await W.lic.post('/api/chat/send', { machine: m, text, nick: W.lic.name() }) : await W.lic.post('/api/c/send', { machine: m, key: C.key, nick: W.lic.name(), text, to: 'pub' });
+  try { if (tab === 'dm' && !peer) { note.textContent = tr('اختار حد تكلمه الأول', 'Pick someone to talk to first'); i.disabled = false; return; }
+  const j = tab === 'sup' ? await W.lic.post('/api/chat/send', { machine: m, text, nick: W.lic.name() }) : await W.lic.post('/api/c/send', { machine: m, key: C.key, nick: W.lic.name(), text, to: tab === 'dm' ? peer.uid : 'pub' });
     if (j.error) note.textContent = errTxt(j); else { i.value = ''; await sync(); paint(true); } }
   catch (e) { note.textContent = errTxt(''); } finally { i.disabled = false; i.focus(); }
 }
 function openChat() {
   open = true; badge();
-  W.openSheet(tr('الشات', 'Chat'), '<div data-chat>' + W.chips('ct', [['sup', tr('كلّم واتي (الدعم)', 'Talk to Waty (support)')], ['room', tr('روم المشتركين', 'Subscribers\' room')]], tab) + '<div class="cmsgs"></div><p class="note" data-cnote style="color:#ff5d7a;min-height:0;margin:4px 0"></p><div class="crow"><textarea class="inp" data-cin rows="1" maxlength="1000" placeholder="' + tr('اكتب رسالة…', 'Type a message…') + '"></textarea><button class="btn" data-x="send" style="width:auto;padding:0 18px">' + tr('ابعت', 'Send') + '</button></div><p class="note">' + tr('الشات كلام بس، من غير ملفات.', 'Text only, no files.') + '</p></div>', b => {
+  W.openSheet(tr('الشات', 'Chat'), '<div data-chat>' + W.chips('ct', [['sup', tr('الدعم', 'Support')], ['room', tr('الروم', 'Room')], ['dm', tr('رسايل خاصة', 'Private')]], tab) + '<div class="cmsgs"></div><p class="note" data-cnote style="color:#ff5d7a;min-height:0;margin:4px 0"></p><div class="crow"><textarea class="inp" data-cin rows="1" maxlength="1000" placeholder="' + tr('اكتب رسالة…', 'Type a message…') + '"></textarea><button class="btn" data-x="send" style="width:auto;padding:0 18px">' + tr('ابعت', 'Send') + '</button></div><p class="note">' + tr('الشات كلام بس، من غير ملفات.', 'Text only, no files.') + '</p></div>', b => {
     W.setShClose(() => { open = false; clearInterval(timer); timer = setInterval(sync, 90000); badge(); });
     paint(true); sync();
     clearInterval(timer); timer = setInterval(sync, 4000);
+    b.addEventListener('click', e => { const pp = e.target.closest('[data-peer]'); if (pp) { peer = { uid: pp.dataset.peer, nick: pp.dataset.nick }; paint(true); return; } if (e.target.closest('[data-back]')) { peer = null; paint(true); } });
     b.addEventListener('keydown', e => { if (e.target.matches('[data-cin]') && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(b); } });
     W.wire(b, async (t, n, v) => {
-      if (t === 'chip' && n === 'ct') { tab = v; paint(true); return; }
+      if (t === 'chip' && n === 'ct') { tab = v; peer = null; paint(true); if (v === 'dm') sync(); return; }
       if (t === 'btn' && n === 'send') return send(b);
       if (t === 'btn' && n === 'name') { const inp = b.querySelector('[data-cname]'); const name = (inp.value || '').trim(); if (!name) return; try { const j = await W.lic.post('/api/c/profile', { machine: W.lic.machine(), key: C.key, name }); if (j.error) W.toast(errTxt(j)); else { W.toast(tr('الاسم اتبعت للموافقة', 'Name sent for approval')); await sync(); paint(false); } } catch (e) { W.toast(errTxt('')); } }
     });
@@ -79,6 +92,7 @@ const css = document.createElement('style');
 css.textContent = '.chatbtn{position:relative}.chatbtn svg{width:22px;height:22px}.cbadge{position:absolute;top:2px;inset-inline-end:2px;min-width:17px;height:17px;border-radius:9px;background:#ff3b5c;color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}' +
   '.cmsgs{height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:10px 2px;margin-top:8px;border-radius:14px;background:var(--sf2)}.cm{max-width:82%;align-self:flex-start;display:flex;flex-direction:column;padding:0 8px}.cm.me{align-self:flex-end;align-items:flex-end}' +
   '.cm b{font-size:11px;margin-bottom:2px}.cb{background:var(--sf);padding:8px 12px;border-radius:14px;font-size:14px;white-space:pre-wrap;word-break:break-word;box-shadow:0 0 0 1px var(--line)}.cm.me .cb{background:linear-gradient(135deg,#7B2FF7,#B53CF5);color:#fff;box-shadow:none}.cm.all .cb{background:#3b2a00;color:#ffd977}.cm small{font-size:10px;color:var(--mut);margin-top:2px}' +
+  '.cper{display:flex;flex-direction:column;align-items:flex-start;width:calc(100% - 12px);margin:0 6px 6px;padding:9px 12px;border:0;border-radius:12px;background:var(--sf);color:var(--tx);text-align:start;box-shadow:0 0 0 1px var(--line)}.cper small{color:var(--mut);font-size:12px}.cpeer{font-weight:800;margin:8px 8px 2px}' +
   '.crow{display:flex;gap:8px;align-items:flex-end}.crow .inp{flex:1;margin:0;resize:none;max-height:110px}.cpin{background:#3b2a00;color:#ffd977;border-radius:10px;padding:6px 10px;font-size:13px;margin:0 6px}.cname{padding:6px}.cfile{display:block;margin-top:4px;color:inherit;text-decoration:underline}';
 document.head.appendChild(css);
 Object.assign(W.EN, { 'الشات': 'Chat' });
