@@ -417,12 +417,14 @@ async function addSource(file,role){
  try{
  if(kind==='image'){const im=new Image();im.src=url;try{await im.decode()}catch(e){}s.img=im;s.w=im.naturalWidth||1080;s.h=im.naturalHeight||1920;s.dur=600;s.thumbs.img=url}
  else if(kind==='audio'){if(!initAudio())throw new Error('audio');s.abuf=await decode(await file.arrayBuffer());s.dur=s.abuf.duration}
- else{const a=mkVid(url,true);await meta(a);s.dur=a.duration;s.w=a.videoWidth||1080;s.h=a.videoHeight||1920;s.els=[a];if(role==='main'){s.els.push(mkVid(url,true));if(!LITE)s.els.push(mkVid(url,true));analyze(s)}}
+ else{const a=mkVid(url,true);await meta(a);s.dur=a.duration;s.w=a.videoWidth||1080;s.h=a.videoHeight||1920;s.els=[a];if(role==='main'){s.els.push(mkVid(url,true));if(!LITE)s.els.push(mkVid(url,true));analyze(s);if(WA&&file.isPath&&file.path&&Math.max(s.w,s.h)>1300)mkProxy(s,file.path)}}
  }catch(e){toast('الملف ده مش مدعوم: '+file.name);return null}
  if(!isFinite(s.dur)||!s.dur)s.dur=kind==='image'?600:30;
  S.sources.push(s);return s}
 
 /* ---------- analysis: voice activity ---------- */
+async function mkProxy(s,path){try{toast(LANG==='en'?'Preparing a light copy for smooth playback…':'بجهّز نسخة خفيفة عشان التشغيل يبقى ناعم…');const r=await NP('WatyAudio','proxy',{path});if(!r||!r.url)return;s.purl=r.url;s.ourl=s.url;await useProxy(true,s);toast(LANG==='en'?'Smooth playback ready ✓':'التشغيل بقى ناعم ✓')}catch(e){console.warn('proxy',e)}}
+async function useProxy(on,only){const L=only?[only]:S.sources.filter(x=>x.purl);await Promise.all(L.map(async s=>{const u=on?s.purl:s.ourl;if(!u)return;for(const el of s.els){if(el.src===u)continue;const t=el.currentTime;el.src=u;el.load();try{await meta(el);el.currentTime=t}catch(e){}}}));need=4}
 function bufSource(buf,name,role){const s={id:nid(),name,kind:'audio',role,dur:buf.duration,abuf:buf,els:[],thumbs:{},ana:false};S.sources.push(s);return s}
 function decode(ab){return new Promise((res,rej)=>{const r=AC.decodeAudioData(ab,res,rej);if(r&&r.then)r.then(res,rej)})}
 function analyze(s){if(s.anaP)return s.anaP;s.anaP=(async()=>{if(s.kind!=='video'||!initAudio()){s.ana=false;return false}
@@ -1053,17 +1055,17 @@ function openExport(){if(!S.clips.length)return toast('ضيف فيديو الأ�
  openSheet('تصدير','<div class="lbl" style="margin-top:0">الجودة</div>'+chips('res',[[720,'720p'],[1080,'1080p'],[1440,'2K'],[2160,'4K']],res)+'<div class="lbl">عدد الفريمات</div>'+chips('fps',[[30,'30fps'],[60,'60fps']],fps)+'<p class="note" id="xInfo">'+info()+'</p><p class="note">التصدير بيتعمل على موبايلك ومدته قد مدة الفيديو، فسيب الشاشة مفتوحة. الـ 4K محتاج موبايل قوي، ولو الفيديو الأصلي 1080 مش هيبقى أوضح.</p><div style="height:12px"></div><button class="btn" data-x="go"'+(ok?'':' disabled')+'><svg><use href="#i-export"/></svg>ابدأ التصدير</button>'+(ok?'':'<p class="note">الجهاز ده مش بيدعم التصدير.</p>'),b=>wire(b,(t,n,v)=>{if(t==='chip'){if(n==='res')res=+v;else fps=+v;CFG.expRes=res;CFG.expFps=fps;saveCfg();b.querySelector('#xInfo').textContent=info()}if(t==='btn')startExport(res,fps)}))}
 function expSize(res){const[w,h]=ASP[S.set.aspect]||ASP['9:16'];const k=res/Math.min(w,h);return[Math.round(w*k/2)*2,Math.round(h*k/2)*2]}
 $('#expBtn').onclick=()=>panel('export');
-function startExport(res,fps){res=res||1080;fps=fps||30;closeSheet();pause();initAudio();const mime=MIMES.find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}})||'';
+async function startExport(res,fps){if(S.sources.some(x=>x.purl)){proc(true,'بنجهّز الجودة الأصلية…');await useProxy(false);proc(false)}res=res||1080;fps=fps||30;closeSheet();pause();initAudio();const mime=MIMES.find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}})||'';
  const[ew,eh]=expSize(res);cv.width=ew;cv.height=eh;ctx=cv.getContext('2d');
  const vs=cv.captureStream(fps);const tracks=[...vs.getVideoTracks()];if(recDest)tracks.push(...recDest.stream.getAudioTracks());
  try{rec=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime,videoBitsPerSecond:CFG.expBr?CFG.expBr*1e6:({720:8e6,1080:14e6,1440:24e6,2160:45e6}[res]||14e6)*(fps>=60?1.5:1)}:{})}catch(e){restoreCv();return toast(res>1080?'الجهاز ده مش بيدعم '+(res>=2160?'4K':'2K')+'، جرّب 1080p':'التصدير مش مدعوم هنا')}
- rec.onerror=()=>{if(!S.exporting)return;S.exporting=false;clearInterval(expTimer);pause();restoreCv();proc(false);toast(res>1080?'الجودة دي تقيلة على الجهاز، جرّب 1080p':'حصل خطأ في التصدير')};
+ rec.onerror=()=>{if(!S.exporting)return;S.exporting=false;useProxy(true);clearInterval(expTimer);pause();restoreCv();proc(false);toast(res>1080?'الجودة دي تقيلة على الجهاز، جرّب 1080p':'حصل خطأ في التصدير')};
  chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};rec.start(250);
  S.exporting=true;S.sel=null;renderTools();proc(true,'بنصدّر الفيديو…');$('#pSteps').innerHTML='<li class="do"><i></i>سيب الشاشة مفتوحة لحد ما يخلص</li>';$('#pCancel').hidden=false;
  seek(0);play();expTimer=setInterval(()=>{$('#pBar').style.width=Math.round(S.t/Math.max(.1,S.dur)*100)+'%'},200)}
 let expTimer=0;
-$('#pCancel').onclick=()=>{if(!S.exporting)return;S.exporting=false;clearInterval(expTimer);pause();try{rec.onstop=null;rec.stop()}catch(e){}setAspect(S.set.aspect);cv.width=PVS(S.set.aspect)[0];cv.height=PVS(S.set.aspect)[1];ctx=cv.getContext('2d');proc(false);toast('اتلغى التصدير')};
-function finishExport(){S.exporting=false;clearInterval(expTimer);pause();const r=rec;r.onstop=()=>{const type=(r.mimeType||'video/webm').split(';')[0];lastBlob=new Blob(chunks,{type});const[w,h]=PVS(S.set.aspect);cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4;proc(false);showResult(type)};setTimeout(()=>{try{r.stop()}catch(e){}},300)}
+$('#pCancel').onclick=()=>{if(!S.exporting)return;S.exporting=false;useProxy(true);clearInterval(expTimer);pause();try{rec.onstop=null;rec.stop()}catch(e){}setAspect(S.set.aspect);cv.width=PVS(S.set.aspect)[0];cv.height=PVS(S.set.aspect)[1];ctx=cv.getContext('2d');proc(false);toast('اتلغى التصدير')};
+function finishExport(){S.exporting=false;useProxy(true);clearInterval(expTimer);pause();const r=rec;r.onstop=()=>{const type=(r.mimeType||'video/webm').split(';')[0];lastBlob=new Blob(chunks,{type});const[w,h]=PVS(S.set.aspect);cv.width=w;cv.height=h;ctx=cv.getContext('2d');need=4;proc(false);showResult(type)};setTimeout(()=>{try{r.stop()}catch(e){}},300)}
 function showResult(type){const ext=/mp4/.test(type)?'mp4':'webm';const url=URL.createObjectURL(lastBlob);const mb=(lastBlob.size/1048576).toFixed(1);
  openSheet('الفيديو جاهز','<div id="res"><video controls playsinline src="'+url+'"></video></div><p class="note" style="margin:0 0 12px">'+ext.toUpperCase()+' · '+mb+' MB</p><button class="btn" data-x="save"><svg><use href="#i-export"/></svg>احفظ أو شارك الفيديو</button><p class="note">اختار «حفظ الفيديو» أو «Save Video» عشان يتحفظ في الاستوديو.</p>'+(ext==='webm'?'<p class="note">المتصفح ده بيطلّع WebM. على الآيفون وكروم الجديد بيطلع MP4.</p>':''),b=>wire(b,async(t,n)=>{if(t!=='btn')return;try{await saveVideo(lastBlob,'waty-reel-'+Date.now()+'.'+ext)}catch(e){const m=String(e&&e.message||e);if(!/cancel/i.test(m))toast('مقدرناش نحفظ: '+m.slice(0,60))}}))}
 
@@ -1082,7 +1084,7 @@ const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('Wa
 async function nativeAudio(file){if(file.isPath&&file.path){const r=await WA.extract({path:file.path});return b64ToBuf(r.data)}const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
-function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.9.8 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.9.9 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}
@@ -1312,19 +1314,19 @@ window.WATY.more={initAudio:()=>initAudio(),get AC(){return AC},decodeVideoAudio
   let job = null;
   function fail(e) { const m = String(e && e.message || e); S.lastErr = 'export: ' + m.slice(0, 200); restore(); toast(/memory|quota|allocation/i.test(m) ? 'الذاكرة مش مكفية، جرّب جودة أقل' : 'حصل خطأ في التصدير: ' + m.slice(0, 70)); }
   function restore() {
-    if (!job) return; const j = job; job = null;
+    if (!job) return; const j = job; job = null; useProxy(true);
     S.exporting = false; for (const [e, m] of j.muted) { e.muted = m; e.playbackRate = 1; }
     const [w, h] = PVS(S.set.aspect); cv.width = w; cv.height = h; ctx = cv.getContext('2d'); need = 4;
     if (j.lock) try { j.lock.release(); } catch (e) { /* ignore */ }
     clearInterval(j.ui); proc(false); seek(Math.min(j.t0 || 0, Math.max(0, S.dur - .01)));
   }
   async function render(o) {
-    pause(); initAudio();
+    pause(); initAudio(); if (S.sources.some(x => x.purl)) { proc(true, 'بنجهّز الجودة الأصلية…'); await useProxy(false); proc(false); }
     const wait = [...new Set(S.clips.map(c => src(c.src)))].filter(x => x && x.anaP && x.ana === null);
     if (wait.length) { toast('بنجهّز الصوت…'); await Promise.all(wait.map(x => x.anaP)); }
     const [W, H] = expSize(o.res), fps = o.fps, bitrate = Math.round(o.br * 1e6);
     const vcfg = await pickCodec(W, H, fps, bitrate);
-    if (!vcfg) { if (o.res > 1080) return toast('الموبايل ده مش بيدعم ' + (o.res >= 2160 ? '4K' : '2K') + '، جرّب 1080p'); return legacyStart(o.res, Math.round(fps)); }
+    if (!vcfg) { if (o.res > 1080) { useProxy(true); return toast('الموبايل ده مش بيدعم ' + (o.res >= 2160 ? '4K' : '2K') + '، جرّب 1080p'); } return legacyStart(o.res, Math.round(fps)); }
     job = { cancel: false, muted: new Map(), t0: S.t, lock: null, ui: 0, n: 0, N: 0, phase: 'audio' };
     S.exporting = true; S.sel = null; renderTools();
     proc(true, 'بنصدّر الفيديو…'); $('#pCancel').hidden = false; $('#pBar').style.width = '0%';

@@ -64,7 +64,8 @@ public class WatyAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "WatyAudioPlugin"
     public let jsName = "WatyAudio"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise)
     ]
 
     @objc func extract(_ call: CAPPluginCall) {
@@ -81,12 +82,38 @@ public class WatyAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         ex.outputURL = out
         ex.outputFileType = .m4a
         ex.exportAsynchronously {
-            try? FileManager.default.removeItem(at: src)
+            if src.lastPathComponent.hasPrefix("src-") { try? FileManager.default.removeItem(at: src) }
             if ex.status == .completed, let data = try? Data(contentsOf: out) {
                 try? FileManager.default.removeItem(at: out)
                 call.resolve(["data": data.base64EncodedString()])
             } else {
                 call.reject(ex.error?.localizedDescription ?? "export failed")
+            }
+        }
+    }
+
+    // Light 720p H.264 copy used only for smooth preview; export still reads the original.
+    @objc func proxy(_ call: CAPPluginCall) {
+        guard let p = call.getString("path"), let src = URL(string: p) else {
+            call.reject("missing path")
+            return
+        }
+        let asset = AVURLAsset(url: src)
+        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else {
+            call.reject("cannot create export session")
+            return
+        }
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let out = dir.appendingPathComponent("proxy-" + UUID().uuidString + ".mp4")
+        ex.outputURL = out
+        ex.outputFileType = .mp4
+        ex.shouldOptimizeForNetworkUse = true
+        ex.exportAsynchronously {
+            if ex.status == .completed {
+                let web = self.bridge?.portablePath(fromLocalURL: out)?.absoluteString ?? out.absoluteString
+                call.resolve(["url": web])
+            } else {
+                call.reject(ex.error?.localizedDescription ?? "proxy failed")
             }
         }
     }
