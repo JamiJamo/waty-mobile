@@ -7,7 +7,7 @@
   'use strict';
   const W = window.WATY; if (!W) return;
   const ENFORCE = true;
-  const APPVER = '1.9.6';
+  const APPVER = '1.9.7';
   const SERVER = 'https://waty-license.mostafajamica.workers.dev';
   const RELAYS = ['https://lic.mostafadiaa.com'];
   const WHATSAPP = '201022114168';
