@@ -504,7 +504,7 @@ function drawUnder(g, cv, list, t, rawBase) {
   }
 }
 W.drawFx = () => {
-  const t = S.t; const list = S.layers.filter(l => FXK.has(l.kind) && t >= l.start && t < l.start + l.dur).sort((a, b) => a.row - b.row); if (!list.length) return;
+  const t = S.t; const list = S.layers.filter(l => !l.hidden && FXK.has(l.kind) && t >= l.start && t < l.start + l.dur).sort((a, b) => a.row - b.row); if (!list.length) return;
   drawUnder(W.ctx, W.cv, list, t);
 };
 // gesture boxes for PiP (split / before-after are full screen and are picked from the timeline)
@@ -863,7 +863,7 @@ Object.assign(W.EN, {
     const mv = (id, q) => { if (q >= 1 || id === 'pop') return; const e = 1 - Math.pow(1 - q, 3), r = 1 - e; if (/fade|blur|type|neon|flick|blink/i.test(id)) g.globalAlpha *= e; else if (/up|rise/i.test(id)) { g.translate(0, r * Hd * .25); g.globalAlpha *= e; } else if (/drop|down|fall/i.test(id)) { g.translate(0, -r * Hd * .3); } else if (/left|L$/i.test(id)) g.translate(-r * Wd * .6, 0); else if (/right|R$/i.test(id)) g.translate(r * Wd * .6, 0); else if (/zoomOut|out/i.test(id)) { const k = 1 + r * 1.5; g.scale(k, k); g.globalAlpha *= e; } else if (/zoom|scale|stretch|elastic/i.test(id)) { g.scale(e, e); } else if (/spin|rot|3d|flip/i.test(id)) { g.rotate(r * Math.PI); g.scale(e, e); } else if (/glitch|shake/i.test(id)) { g.translate((Math.sin(lt * 70) * r) * Wd * .05, 0); g.globalAlpha *= e; } else g.globalAlpha *= e; };
     mv(ai, qin); if (qout < 1) mv(ao, qout); const lp = an.loop || 'none'; if (lp === 'float') g.translate(0, Math.sin(lt * 2) * Hd * .015); else if (lp === 'pulse') { const k = 1 + Math.sin(lt * 4) * .05; g.scale(k, k); } else if (lp === 'shake') g.translate(Math.sin(lt * 40) * Wd * .006, 0); else if (lp === 'wiggle') g.rotate(Math.sin(lt * 3) * .06); else if (lp === 'bounceL') g.translate(0, -Math.abs(Math.sin(lt * 3)) * Hd * .03);
     const s1 = fs * .5, s2 = fs; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const f1 = '800 ' + s1 + 'px "' + F1[B.lay] + '",Cairo,sans-serif', f2 = '900 ' + s2 + 'px "' + F2[B.lay] + '",Cairo,sans-serif';
+    const fn2 = l.font && l.font !== B.f0 ? l.font : F2[B.lay], fn1 = l.font1 || F1[B.lay]; const f1 = '800 ' + s1 + 'px "' + fn1 + '",Cairo,sans-serif', f2 = '900 ' + s2 + 'px "' + fn2 + '",Cairo,sans-serif';
     g.font = f1; const w1 = a1 ? g.measureText(a1).width : 0; g.font = f2; const w2 = g.measureText(a2).width;
     const y1 = -s2 * .62, y2 = s2 * .18; const pq = ai === 'pop' ? qin : 1; const q1 = cl(pq * 1.6, 0, 1), q2 = cl(pq * 1.6 - .45, 0, 1); const wig = Math.sin(lt * 3) * .02;
     const line = (txt, f, y, q, draw) => { if (!txt || q <= 0) return; g.save(); g.translate(0, y); const k = eb(q); g.scale(k, k); g.rotate(wig * (y < 0 ? -1 : 1)); g.font = f; g.direction = AR.test(txt) ? 'rtl' : 'ltr'; draw(); g.restore(); };
@@ -882,20 +882,21 @@ Object.assign(W.EN, {
       case 'split': T1(null, Cc); T2(() => { g.lineWidth = s2 * .16; g.lineJoin = 'round'; g.strokeStyle = '#111'; g.strokeText(a2, 0, 0); g.save(); g.beginPath(); g.rect(-w2, -s2, w2 * 2, s2 * .95); g.clip(); g.fillStyle = A; g.fillText(a2, 0, 0); g.restore(); g.save(); g.beginPath(); g.rect(-w2, -s2 * .05, w2 * 2, s2); g.clip(); g.fillStyle = Bc === '#111111' ? '#fff' : Bc; g.fillText(a2, 0, 0); g.restore(); }); break;
       case 'neon': T1(null, '#fff'); T2(() => { const fl = .8 + .2 * Math.sin(lt * 17) * Math.sin(lt * 5); g.shadowColor = A; g.shadowBlur = s2 * .5; g.strokeStyle = A; g.lineWidth = s2 * .05; rr(g, -w2 / 2 - pad * 1.4, -s2 * .66, w2 + pad * 2.8, s2 * 1.32, s2 * .3); g.stroke(); g.globalAlpha *= fl; g.fillStyle = A; g.fillText(a2, 0, 0); g.shadowBlur = 0; g.fillStyle = '#fff'; g.globalAlpha *= .6; g.fillText(a2, 0, 0); }); break;
     }
-    g.restore(); if (box) box.push({ id: l.id, cx, cy, w: Math.max(w1, w2) + pad * 3, h: s2 * 2.1, rot: l.rot || 0 });
+    const extra = raw.slice(2).filter(x => x.trim()); extra.forEach((tx, k) => { const q3 = cl(pq * 1.6 - .7 - k * .15, 0, 1); line(tx, f1, y2 + s2 * (.95 + k * .7), q3, () => { g.lineWidth = s1 * .18; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(tx, 0, 0); g.fillStyle = '#fff'; g.fillText(tx, 0, 0); }); });
+    g.restore(); if (box) box.push({ id: l.id, cx, cy: cy + extra.length * s2 * .35, w: Math.max(w1, w2) + pad * 3, h: s2 * (2.1 + extra.length * .7), rot: l.rot || 0 });
   }
   const aps = L.applyStyle; L.applyStyle = (l, id) => { if (l) delete l.badge; return aps(l, id); };
   const base = L.RENDER.text; L.RENDER.text = (g, l, Wd, Hd, t, box) => l.badge ? drawBadge(g, l, Wd, Hd, t, box) : base(g, l, Wd, Hd, t, box);
   const P = []; for (let i = 0; i < 100; i++) { const lay = i % 10, pal = (Math.floor(i / 10) + lay * 3) % 10, pr = PAIRS[(i * 7 + Math.floor(i / 10)) % PAIRS.length]; P.push({ lay, pal, text: pr[0] + '\n' + pr[1] }); }
   W.badgePresets = P;
   function sheet() { [...new Set(F1.concat(F2))].forEach(f => { try { W.ensureFont && W.ensureFont(f); } catch (e) {} });
-    W.openSheet(tr('بادجات نص (100)', 'Text badges (100)'), '<p class="note" style="margin-top:0">' + tr('دوس على أي شكل، وبعدين غيّر الكلام (سطر أول ⏎ سطر تاني).', 'Tap one, then edit the words (line 1 ⏎ line 2).') + '</p><div class="tgal">' + P.map((p, i) => '<button class="tg bdg" data-i="' + i + '"><canvas width="200" height="120"></canvas></button>').join('') + '</div>', b => {
+    W.openSheet(tr('بادجات نص (100)', 'Text badges (100)'), '<p class="note" style="margin-top:0">' + tr('دوس على أي شكل، وبعدين غيّر الكلام: كل سطر في سطر، وتقدر تزود سطور. وزرار «الخط» بيغيّر خط السطر الكبير.', 'Tap one, then edit the words — one line each, add as many lines as you like. The Font button changes the big line font.') + '</p><div class="tgal">' + P.map((p, i) => '<button class="tg bdg" data-i="' + i + '"><canvas width="200" height="120"></canvas></button>').join('') + '</div>', b => {
       const cells = [...b.querySelectorAll('.bdg')]; const LS = P.map(p => ({ id: 'pv', kind: 'text', badge: { lay: p.lay, pal: p.pal }, text: p.text, x: .5, y: .5, size: .19, scale: 1, start: 0, dur: 2.6, rot: 0 }));
       const vis = new Set(); const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? vis.add(e.target) : vis.delete(e.target))); cells.forEach(c => io.observe(c)); let run = true; const t0 = performance.now(); let last = 0;
       const loop = now => { if (!run || !b.isConnected || !document.querySelector('#sheet.on')) { io.disconnect(); return; } requestAnimationFrame(loop); if (now - last < 50) return; last = now; const t = ((now - t0) / 1000) % 2.9;
         for (const c of vis) { const i = +c.dataset.i, g = c.firstChild.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; const gr = g.createLinearGradient(0, 0, 200, 120); gr.addColorStop(0, '#3a2d63'); gr.addColorStop(1, '#14202e'); g.fillStyle = gr; g.fillRect(0, 0, 200, 120); try { drawBadge(g, LS[i], 200, 120, Math.min(t, 2.55), null); } catch (e) {} } };
       requestAnimationFrame(loop); W.setShClose(() => { run = false; });
-      b.addEventListener('click', e => { const x = e.target.closest('.bdg'); if (!x) return; run = false; const p = P[+x.dataset.i]; const l = L.newLayer('text', { text: p.text }); l.badge = { lay: p.lay, pal: p.pal }; l.size = .11; l.dur = Math.max(l.dur || 3, 3); l.row = L.pickRow(l.start, l.start + l.dur); L.addLayer(l); W.panel('ledit'); });
+      b.addEventListener('click', e => { const x = e.target.closest('.bdg'); if (!x) return; run = false; const p = P[+x.dataset.i]; const l = L.newLayer('text', { text: p.text }); l.badge = { lay: p.lay, pal: p.pal, f0: l.font }; l.size = .11; l.dur = Math.max(l.dur || 3, 3); l.row = L.pickRow(l.start, l.start + l.dur); L.addLayer(l); W.panel('ledit'); });
     }); }
   const prev = W.panel; W.panel = async (name, it) => name === 'badges' ? sheet() : prev(name, it);
   const T = W.TOOLS; T.none.splice(T.none.findIndex(x => x[0] === 'tgal') + 1, 0, ['badges', 'بادجات نص', 'spark', 'a']); W.renderTools();

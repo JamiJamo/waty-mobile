@@ -7,7 +7,7 @@ let boxes = [];
 /* ---------- drawing ---------- */
 W.drawLayers = () => {
   const ctx = W.ctx, cv = W.cv, Wd = cv.width, Hd = cv.height, t = S.t; boxes = [];
-  const act = S.layers.filter(l => t >= l.start && t < l.start + l.dur).sort((a, b) => a.row - b.row);
+  const act = S.layers.filter(l => !l.hidden && t >= l.start && t < l.start + l.dur).sort((a, b) => a.row - b.row);
   for (const l of act) { const r = L.RENDER[l.kind]; if (!r) continue; ctx.save(); try { r(ctx, l, Wd, Hd, t, boxes); } catch (e) { console.error(e); } ctx.restore(); }
   if (L.syncMedia) L.syncMedia(act);
   if (!S.exporting && S.sel && S.sel.k === 'lay') { const b = boxes.find(x => x.id === S.sel.id); if (b) drawSel(ctx, b, Wd); }
@@ -24,9 +24,9 @@ function drawSel(ctx, b, Wd) {
 const KCLS = { text: '', t3d: 'k3d', kin: 'kkin', path: 'kpath', flag: 'kflag', car: 'kcar' };
 const KLAB = { text: 'نص', t3d: '3D', kin: 'كاينتك', path: 'مسار', flag: 'علم', car: 'كاروسيل' };
 W.layerRows = (pad, pps, isSel, blk) => {
-  if (!S.layers.length) return '';
-  const n = Math.max(...S.layers.map(l => l.row)) + 1; let h = '';
-  for (let r = 0; r < n; r++) h += '<div class="row rlay">' + S.layers.filter(l => l.row === r).map(l => blk('lay', l, W.T(KLAB[l.kind] || '') + ' · ' + esc(labelOf(l)), KCLS[l.kind] || '')).join('') + '</div>';
+    const n = Math.max(...S.layers.map(l => l.row)) + 1; let h = '';
+  for (let r = 0; r < n; r++) { const rl = S.layers.filter(l => l.row === r); const allH = rl.length && rl.every(l => l.hidden); h += '<div class="row rlay" data-r="' + r + '"><button class="rh" data-rh="row" data-r="' + r + '" aria-label="' + W.T('إخفاء / إظهار') + '">' + (allH ? '🙈' : '👁') + '</button>' + rl.map(l => blk('lay', l, (l.hidden ? '🙈 ' : '') + W.T(KLAB[l.kind] || '') + ' · ' + esc(labelOf(l)), (KCLS[l.kind] || '') + (l.hidden ? ' lhid' : ''))).join('') + '</div>'; }
+  h += '<div class="row rlay radd"><button class="rh" data-rh="text">T</button><span class="tag addt" data-rh="text" style="left:' + (pad + 8) + 'px">+ ' + W.T('إضافة نص') + '</span></div>';
   return h;
 };
 function labelOf(l) { if (l.kind === 'flag') return l.cc || ''; if (l.kind === 'car') return (l.items || []).length + ' 🖼'.replace(' 🖼', ''); return (l.text || '').replace(/\n/g, ' ').slice(0, 30); }
@@ -34,7 +34,7 @@ function labelOf(l) { if (l.kind === 'flag') return l.cc || ''; if (l.kind === '
 /* ---------- tools ---------- */
 const T = W.TOOLS;
 T.none.splice(1, 0, ['ltext', 'نص', 'text', 'a'], ['ltpl', 'قوالب عناوين', 'spark', 'a'], ['l3d', 'نص 3D', 'type', 'a'], ['lkin', 'كاينتك تكست', 'spark', 'a'], ['lpath', 'نص على مسار', 'wave', 'a'], ['lflag', 'أعلام', 'layers', 'a'], ['lcar', 'كاروسيل 3D', 'layers', 'a'], ['fonts', 'الخطوط', 'type']);
-T.lay = [['desel', 'رجوع', 'desel', 'x'], ['ledit', 'تعديل', 'text'], ['lfont', 'الخط', 'type'], ['lstyle', 'الستايل والألوان', 'filter'], ['lanim', 'الأنيميشن', 'spark', 'a'], ['lfront', 'لقدام', 'layers'], ['lback', 'لورا', 'layers'], ['ldup', 'تكرار', 'copy'], ['del', 'حذف', 'trash']];
+T.lay = [['desel', 'رجوع', 'desel', 'x'], ['ledit', 'تعديل', 'text'], ['lfont', 'الخط', 'type'], ['lstyle', 'الستايل والألوان', 'filter'], ['lanim', 'الأنيميشن', 'spark', 'a'], ['lfront', 'لقدام', 'layers'], ['lback', 'لورا', 'layers'], ['ldup', 'تكرار', 'copy'], ['lhide', 'إخفاء / إظهار', 'desel'], ['del', 'حذف', 'trash']];
 W.renderTools();
 
 /* ---------- preview gestures: tap to select, drag to move, pinch / corner handle to scale + rotate ---------- */
@@ -145,6 +145,7 @@ W.panel = (name, it) => {
       W.openSheet('الأنيميشن', body(), b => { anim(b); W.setShClose(() => { run++; });
         b.addEventListener('click', e => { const x = e.target.closest('.ag'); if (!x) return; const v = x.dataset.a; if (tab === 'in') { a.in = v; W.seek(l.start + .01); } else if (tab === 'out') { a.out = v; W.seek(Math.max(l.start, l.start + l.dur - a.outD - .25)); } else a.loop = v; l._k = null; b.querySelectorAll('.ag').forEach(y => y.classList.toggle('on', y === x)); W.need(); });
         W.wire(b, (t, n, v) => { if (t === 'chip' && n === 'atab') { tab = v; b.innerHTML = body(); anim(b); return; } if (t === 'range') { a[n] = v; const o = b.querySelector('[data-o=' + n + ']'); if (o) o.textContent = v.toFixed(2) + 's'; } W.need(); }); }); return; }
+    case 'lhide': { if (!l) return; W.edit(() => { l.hidden = l.hidden ? 0 : 1; }); W.toast(l.hidden ? W.T('اتخفى') : W.T('ظهر')); return; }
     case 'lfront': case 'lback': { if (!l) return; W.edit(() => { const dir = name === 'lfront' ? 1 : -1; let r = l.row + dir; if (r < 0) { S.layers.forEach(x => x.row++); r = 0; } l.row = r; W.relayRows(); }); return; }
     case 'ldup': { if (!l) return; const c = JSON.parse(JSON.stringify(l, (k, v) => k[0] === '_' ? undefined : v)); c.id = W.nid(); c.start = Math.min(l.start + l.dur, Math.max(0, S.dur - .3)); c.row = L.pickRow(c.start, c.start + c.dur); W.edit(() => { S.layers.push(c); S.sel = { k: 'lay', id: c.id }; }); return; }
     default: if (L.ADD[name]) return L.ADD[name](); if (prevPanel) return prevPanel(name, it);

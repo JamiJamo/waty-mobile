@@ -103,7 +103,7 @@ async function useFile(file, how, done) {
     W.closeSheet(); W.toast(tr('اتضافت المزيكا ✓', 'Music added ✓'));
   } catch (e) { W.proc(false); W.showErr(e, tr('المزيكا', 'Music')); }
 }
-const cache = {};
+const cache = {}; let ASL = false;
 async function genFile(style, seed) {
   const sec = Math.round(Math.min(240, Math.max(20, (S.dur || 30) + 2))); const key = style + ':' + seed + ':' + sec; if (cache[key]) return cache[key];
   const buf = await generate(style, sec, seed); const st = STY.find(x => x[0] === style); const f = new File([wav(buf)], 'Waty ' + st[2] + ' ' + seed + '.wav', { type: 'audio/wav' }); cache[key] = f; return f;
@@ -117,7 +117,7 @@ async function loadSite() {
 }
 function lib(done, tab) {
   tab = tab || localStorage.getItem('waty.mtab') || 'gen'; const seeds = {};
-  const row = (key, name, sub, extra) => '<div class="mrow"><button class="mpv" data-pv="' + key + '">▶</button><div class="mtx"><b data-nt>' + esc(name) + '</b><small data-nt>' + esc(sub || '') + '</small></div>' + (extra || '') + '<button class="chip" data-use="' + key + '">' + tr('ضيف', 'Add') + '</button></div>';
+  const row = (key, name, sub, extra) => '<div class="mrow"><button class="mpv" data-pv="' + key + '">▶</button><div class="mtx"><b data-nt>' + esc(name) + '</b><small data-nt>' + esc(sub || '') + '</small></div>' + (extra || '') + '<button class="chip" data-use="' + key + '"' + (ASL ? ' data-how="layer"' : '') + '>' + tr('ضيف', 'Add') + '</button></div>';
   const body = async () => {
     let h = W.chips('tab', [['gen', tr('مزيكا واتي (مجانية)', 'Waty music (free)')], ['site', tr('من الموقع', 'From the site')], ['phone', tr('من الموبايل', 'From your phone')]], tab) + '<div style="height:10px"></div>';
     if (tab === 'gen') h += '<p class="note" style="margin-top:0">' + tr('بتتعمل على موبايلك بطول الفيديو، ومجانية تستخدمها في أي مكان من غير حقوق. دوس ▶ تسمع، و🎲 لنسخة تانية من نفس الستايل.', 'Made on your phone to fit the video length, free to use anywhere. ▶ to listen, 🎲 for another version of the style.') + '</p>' + STY.map(x => row('g:' + x[0], en() ? x[2] : x[1], x[3] + ' BPM', '<button class="mpv" data-dice="' + x[0] + '" aria-label="' + tr('نسخة تانية', 'Another version') + '">🎲</button>')).join('');
@@ -128,7 +128,7 @@ function lib(done, tab) {
   let phoneFiles = [];
   const render = async b => { b.innerHTML = await body(); };
   W.openSheet(tr('المزيكا', 'Music'), '<p class="note">…</p>', async b => {
-    W.setShClose(stopPreview); await render(b);
+    W.setShClose(() => { stopPreview(); ASL = false; }); await render(b);
     b.addEventListener('click', async e => {
       const d = e.target.closest('[data-dice]'); if (d) { const k = d.dataset.dice; seeds[k] = (seeds[k] || 1) + 1; const pv = b.querySelector('[data-pv="g:' + k + '"]'); if (pv) { stopPreview(); pv.click(); } return; }
       const pv = e.target.closest('[data-pv]'); if (pv) { const key = pv.dataset.pv;
@@ -148,7 +148,7 @@ function lib(done, tab) {
     });
   });
 }
-W.musicLib = lib;
+W.musicLib = (d, t) => { ASL = false; lib(d, t); }; W.audioLayerLib = () => { ASL = true; lib(null); };
 const css = document.createElement('style');
 css.textContent = '.mrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.mtx{flex:1;min-width:0}.mtx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mtx small{color:var(--mut);font-size:12px}.mpv{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:var(--sf2);color:var(--tx);font-size:15px;font-weight:900}.mpv.on{background:var(--ac,#7B2FF7);color:#fff}.mrow .chip{flex:none}';
 document.head.appendChild(css);

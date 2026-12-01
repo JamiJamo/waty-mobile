@@ -305,8 +305,13 @@ const TPL = [
  ['arc','كلام على قوس','Arc title',()=>[L.newLayer('path',{text:en()?'• WATY MOBILE • WATY MOBILE •':'• واتي موبيل • واتي موبيل •',path:'circle',size:.055,y:.4,color:'#FFFFFF',stroke:'#000000',sw:.12,glow:'',scroll:.25,anim:{in:'draw',out:'fade',loop:'none',inD:1,outD:.35}})]],
 ];
 L.ADD.ltpl = () => {
-  W.openSheet('قوالب عناوين', '<div class="tplg">' + TPL.map(t => '<button class="tplb" data-tpl="' + t[0] + '"><b>' + esc(en() ? t[2] : t[1]) + '</b></button>').join('') + '</div><p class="note">كل قالب بيتحط عند المؤشر، وتقدر تعدّل الكلام والألوان والأنيميشن بعدها.</p>', b => {
-    b.addEventListener('click', e => { const x = e.target.closest('[data-tpl]'); if (!x) return; const t = TPL.find(z => z[0] === x.dataset.tpl); const ls = t[3](); const st = Math.max(0, Math.min(S.t, Math.max(0, S.dur - .5)));
+  W.openSheet('قوالب عناوين', '<div class="tplg">' + TPL.map(t => '<button class="tplb tplv" data-tpl="' + t[0] + '"><canvas width="180" height="240"></canvas><b>' + esc(en() ? t[2] : t[1]) + '</b></button>').join('') + '</div><p class="note">كل قالب بيتحط عند المؤشر، وتقدر تعدّل الكلام والألوان والأنيميشن بعدها.</p>', b => {
+    const cells = [...b.querySelectorAll('.tplv')]; const LS = {}; cells.forEach(c => { try { const ls = TPL.find(z => z[0] === c.dataset.tpl)[3](); ls.forEach(l => { l.id = 'pv' + Math.random(); l.start = 0; l.dur = 3; try { W.ensureFont(l.font); } catch (e) {} }); LS[c.dataset.tpl] = ls; } catch (e) { LS[c.dataset.tpl] = []; } });
+    const vis = new Set(); const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? vis.add(e.target) : vis.delete(e.target))); cells.forEach(c => io.observe(c)); let run = true; const t0 = performance.now(); let last = 0; W.setShClose(() => { run = false; });
+    const loop = now => { if (!run || !b.isConnected || !document.querySelector('#sheet.on')) { io.disconnect(); return; } requestAnimationFrame(loop); if (now - last < 55) return; last = now; const t = ((now - t0) / 1000) % 3.4;
+      for (const c of vis) { const g = c.firstChild.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; const gr = g.createLinearGradient(0, 0, 180, 240); gr.addColorStop(0, '#3a2d63'); gr.addColorStop(1, '#14202e'); g.fillStyle = gr; g.fillRect(0, 0, 180, 240); for (const l of LS[c.dataset.tpl]) { const r = L.RENDER[l.kind]; if (!r) continue; g.save(); try { r(g, l, 180, 240, Math.min(t, 2.6), []); } catch (e) {} g.restore(); } } };
+    requestAnimationFrame(loop);
+    b.addEventListener('click', e => { const x = e.target.closest('[data-tpl]'); if (!x) return; run = false; const t = TPL.find(z => z[0] === x.dataset.tpl); const ls = t[3](); const st = Math.max(0, Math.min(S.t, Math.max(0, S.dur - .5)));
       W.edit(() => { for (const l of ls) { l.start = st; l.dur = Math.max(2.5, Math.min(l.kind === 'kin' ? 4 : 3, (S.dur || 3) - st)); l.row = L.pickRow(l.start, l.start + l.dur); S.layers.push(l); W.ensureFont(l.font); } S.sel = { k: 'lay', id: ls[0].id }; });
       W.closeSheet(); W.seek(st + .01); W.play(); });
   }); };
@@ -314,3 +319,5 @@ TPL.forEach(t => en2[t[1]] = t[2]); en2['قوالب عناوين'] = 'Title temp
 
 Object.assign(W.EN, en2);
 })();
+
+{ const css = document.createElement('style'); css.textContent = '.tplv{padding:4px!important;display:flex;flex-direction:column;gap:4px;align-items:center}.tplv canvas{width:100%;border-radius:9px;display:block}'; document.head.appendChild(css); }
