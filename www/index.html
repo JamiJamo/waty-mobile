@@ -379,19 +379,31 @@ function bq(type,f,Q,g){const n=AC.createBiquadFilter();n.type=type;n.frequency.
 function hook(el,k){pend.push([el,k]);if(AC)flush()}
 function flush(){while(pend.length){const[el,k]=pend.shift();try{const n=AC.createMediaElementSource(el);const g=AC.createGain();n.connect(g);g.connect(k==='music'?musicG:vIn);el._g=g}catch(e){}}}
 const GATE="class G extends AudioWorkletProcessor{constructor(){super();this.e=0;this.g=1}static get parameterDescriptors(){return[{name:'amt',defaultValue:1}]}process(i,o,p){const a=p.amt[0],I=i[0],O=o[0];if(!I||!I.length)return true;for(let n=0;n<I[0].length;n++){let m=0;for(let c=0;c<I.length;c++){const v=Math.abs(I[c][n]);if(v>m)m=v}this.e=m>this.e?m:this.e*0.9993;const t=this.e<0.014?1-a*0.85:1;this.g+=(t-this.g)*(t<this.g?0.0006:0.03);for(let c=0;c<O.length;c++)O[c][n]=(I[c]||I[0])[n]*this.g}return true}}registerProcessor('waty-gate',G)";
+/* the voice chain, built on any context: the live one, and an OfflineAudioContext when exporting */
+function buildGraph(X,out){const B=(type,f,Q,g)=>{const n=X.createBiquadFilter();n.type=type;n.frequency.value=f;if(Q)n.Q.value=Q;if(g)n.gain.value=g;return n};
+ const G={X};G.master=X.createGain();G.master.connect(out||X.destination);
+ G.musicG=X.createGain();G.musicG.connect(G.master);G.voG=X.createGain();G.voG.connect(G.master);
+ G.vIn=X.createGain();G.dry=X.createGain();G.wet=X.createGain();G.vIn.connect(G.dry);G.dry.connect(G.master);
+ G.hpN=B('highpass',90,.7);const mud=B('peaking',260,1,-3);G.pres=B('peaking',3200,.9,4);G.air=B('highshelf',9000,0,2.5);G.lpN=B('lowpass',13000,.7);
+ const comp=X.createDynamicsCompressor();comp.threshold.value=-26;comp.ratio.value=4;comp.attack.value=.004;comp.release.value=.22;comp.knee.value=8;G.comp=comp;
+ const mk=X.createGain();mk.gain.value=1.7;
+ G.hpN.connect(mud);mud.connect(G.pres);G.pres.connect(G.air);G.air.connect(G.lpN);G.lpN.connect(comp);comp.connect(mk);mk.connect(G.wet);G.wet.connect(G.master);G.vIn.connect(G.hpN);G.gate=null;
+ G.ready=X.audioWorklet?X.audioWorklet.addModule(URL.createObjectURL(new Blob([GATE],{type:'application/javascript'}))).then(()=>{G.gate=new AudioWorkletNode(X,'waty-gate');G.vIn.disconnect(G.hpN);G.vIn.connect(G.gate);G.gate.connect(G.hpN)}).catch(()=>{}):Promise.resolve();
+ return G}
+/* strength of the voice enhancer and of the hiss removal: 0..1 (old projects: on = 100%) */
+function enhAmt(st){return st.enhA?(st.enhAmt==null?1:+st.enhAmt):0}
+function dnAmt(st){return st.denoise?(st.dnAmt==null?1:+st.dnAmt):0}
+function applyGraph(G,st,musVol){const a=enhAmt(st),d=dnAmt(st);G.wet.gain.value=a;G.dry.gain.value=1-a;G.pres.gain.value=4*Math.max(.25,a);G.air.gain.value=2.5*a;G.comp.ratio.value=1+3*a;
+ G.hpN.frequency.value=80+40*d;G.lpN.frequency.value=14000-4500*d;if(G.gate)G.gate.parameters.get('amt').value=d;G.musicG.gain.value=musVol}
+let GR=null;
 function initAudio(){try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}if(AC){if(AC.state!=='running')AC.resume().catch(()=>{});return AC}
  const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C();
- master=AC.createGain();master.connect(AC.destination);
- try{recDest=AC.createMediaStreamDestination();master.connect(recDest)}catch(e){recDest=null}
- musicG=AC.createGain();musicG.connect(master);voG=AC.createGain();voG.connect(master);
- vIn=AC.createGain();dry=AC.createGain();wet=AC.createGain();vIn.connect(dry);dry.connect(master);
- hpN=bq('highpass',90,.7);const mud=bq('peaking',260,1,-3),pres=bq('peaking',3200,.9,4),air=bq('highshelf',9000,0,2.5);lpN=bq('lowpass',13000,.7);
- const comp=AC.createDynamicsCompressor();comp.threshold.value=-26;comp.ratio.value=4;comp.attack.value=.004;comp.release.value=.22;comp.knee.value=8;
- const mk=AC.createGain();mk.gain.value=1.7;
- hpN.connect(mud);mud.connect(pres);pres.connect(air);air.connect(lpN);lpN.connect(comp);comp.connect(mk);mk.connect(wet);wet.connect(master);vIn.connect(hpN);
- if(AC.audioWorklet){const u=URL.createObjectURL(new Blob([GATE],{type:'application/javascript'}));AC.audioWorklet.addModule(u).then(()=>{gate=new AudioWorkletNode(AC,'waty-gate');vIn.disconnect(hpN);vIn.connect(gate);gate.connect(hpN);applyAudio()}).catch(()=>{})}
+ const out=AC.createGain();out.connect(AC.destination);
+ try{recDest=AC.createMediaStreamDestination();out.connect(recDest)}catch(e){recDest=null}
+ GR=buildGraph(AC,out);master=GR.master;musicG=GR.musicG;voG=GR.voG;vIn=GR.vIn;dry=GR.dry;wet=GR.wet;hpN=GR.hpN;lpN=GR.lpN;
+ GR.ready.then(()=>{gate=GR.gate;applyAudio()});
  flush();applyAudio();if(AC.state!=='running')AC.resume().catch(()=>{});return AC}
-function applyAudio(){if(!AC)return;const st=S.set;wet.gain.value=st.enhA?1:0;dry.gain.value=st.enhA?0:1;hpN.frequency.value=st.denoise?120:80;lpN.frequency.value=st.denoise?9500:14000;if(gate)gate.parameters.get('amt').value=st.denoise?1:0;musicG.gain.value=S.music?S.music.vol:0}
+function applyAudio(){if(!AC||!GR)return;applyGraph(GR,S.set,S.music?S.music.vol:0)}
 
 /* ---------- media ---------- */
 const media=$('#media');
@@ -530,16 +542,19 @@ function enterClip(i,trans){const c=S.clips[i];if(!c)return;
  if(!GL_OK&&trans&&c.tr.type!=='none'){pc.width=cv.width;pc.height=cv.height;pctx.drawImage(cv,0,0);snapI=i}else snapI=-1;
  cur=i;const o=GL_OK?transOn(i):null;pauseMain(c.el,o&&o.pv.el);
  if(c.el){c.el.playbackRate=c.speed;const w=c.in+(S.t-c.s)*c.speed;if(Math.abs(c.el.currentTime-w)>.04)c.el.currentTime=w;if(S.playing&&c.el.paused)c.el.play().catch(()=>{})}}
+/* keep a playing video on the clock without visible jumps: small drift → nudge its speed (±8%), only a big drift seeks */
+function steer(e,w,base){if(e.seeking)return;const d=w-e.currentTime;if(Math.abs(d)>.6){e.currentTime=w;e.playbackRate=base;return}
+ const r=Math.abs(d)<.03?base:base*(1+Math.max(-.08,Math.min(.08,d*.8)));if(Math.abs(e.playbackRate-r)>.004)e.playbackRate=r}
 function syncBroll(){const act=new Set();
  for(const b of S.broll){const s=src(b.src);if(!s||s.kind!=='video')continue;const e=s.els[0];if(S.t>=b.start&&S.t<b.start+b.dur){act.add(e);const w=b.in+(S.t-b.start);
-  if(S.playing){if(e.paused){e.currentTime=w;e.play().catch(()=>{})}else if(Math.abs(e.currentTime-w)>.35)e.currentTime=w}else{if(!e.paused)e.pause();if(Math.abs(e.currentTime-w)>.05)e.currentTime=w}}}
+  if(S.playing){if(e.paused){e.currentTime=w;e.playbackRate=1;e.play().catch(()=>{})}else steer(e,w,1)}else{if(!e.paused)e.pause();if(Math.abs(e.currentTime-w)>(S.exporting?.002:.05))e.currentTime=w}}}
  for(const b of S.broll){const s=src(b.src);if(s&&s.kind==='video'&&!act.has(s.els[0])&&!s.els[0].paused)s.els[0].pause()}}
 let lastNow=performance.now();
 function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;
  if(S.playing&&S.clips.length){S.t=AC&&AC.state==='running'&&nodes.length?Math.max(t0,t0+(AC.currentTime-t0ctx)):S.t+dt;
   if(S.t>=S.dur){S.t=S.dur;if(S.exporting)finishExport();else{pause();S.t=Math.max(0,S.dur-.01)}}
   else{const i=clipAt(S.t);if(i!==cur)enterClip(i,cur>=0);const c=S.clips[i];
-   if(c.el){if(c.el.paused&&!c.el.seeking)c.el.play().catch(()=>{});const w=c.in+(S.t-c.s)*c.speed;if(!c.el.seeking&&Math.abs(c.el.currentTime-w)>.25)c.el.currentTime=w}
+   if(c.el){if(c.el.paused&&!c.el.seeking)c.el.play().catch(()=>{});const w=c.in+(S.t-c.s)*c.speed;steer(c.el,w,c.speed)}
    const pe=GL_OK?syncPrev(i):null;pauseMain(c.el,pe);if(!pe){for(const n of [S.clips[i+1],S.clips[i+2]])if(n&&n.el&&n.el!==c.el&&n.el.paused&&!n.el.seeking&&Math.abs(n.el.currentTime-n.in)>.04){n.el.currentTime=n.in;break}}
    if(S.exporting&&c.el){const notReady=c.el.seeking||c.el.readyState<3;if(notReady&&!S._hold&&AC&&AC.state==='running'){S._hold=1;try{rec&&rec.state==='recording'&&rec.pause()}catch(e){}AC.suspend().catch(()=>{});const go=()=>{if(!S._hold)return;if(c.el.seeking||c.el.readyState<3){setTimeout(go,30);return}S._hold=0;AC.resume().then(()=>{try{rec&&rec.state==='paused'&&rec.resume()}catch(e){}}).catch(()=>{S._hold=0})};setTimeout(go,30)}}}
   syncBroll();setScroll();updTime();{const f0=performance.now();frame();perfFrame(performance.now()-f0)}}
@@ -758,7 +773,7 @@ function layerOf(c,t){const s=src(c.src);if(!s)return null;let img,iw,ih,sc=c.pu
 function setL(L,o){gl.uniform4fv(GU['x'+L],o.xf);gl.uniform4fv(GU['k'+L],o.k||[0,0,1,1]);gl.uniform2f(GU['s'+L],1/o.iw,1/o.ih);for(let k=0;k<5;k++)gl.uniform4fv(GU['g'+L+k],o.g.slice(k*4,k*4+4))}
 function transOn(i){const c=S.clips[i];if(!c||i<1)return null;const lt=S.t-c.s,ti=transIdx(c.tr.type);if(ti>0&&lt<c.tr.dur){const pv=S.clips[i-1];return{ti,lt,pv,p:easeIO(clamp(lt/c.tr.dur,0,1))}}return null}
 function syncPrev(i){const o=transOn(i);if(!o)return null;const pv=o.pv,c=S.clips[i];if(!pv.el||pv.el===c.el)return null;const s=src(pv.src);const w=Math.min(pv.out+o.lt*pv.speed,s.dur-.05);
- if(S.playing){if(pv.el.paused)pv.el.play().catch(()=>{});if(!pv.el.seeking&&Math.abs(pv.el.currentTime-w)>.25)pv.el.currentTime=w}else if(Math.abs(pv.el.currentTime-w)>.04)pv.el.currentTime=w;return pv.el}
+ if(S.playing){if(pv.el.paused)pv.el.play().catch(()=>{});steer(pv.el,w,pv.speed)}else if(Math.abs(pv.el.currentTime-w)>(S.exporting?.002:.04))pv.el.currentTime=w;return pv.el}
 function glThumb(o){if(!GL_OK)return null;const W=o.w,H=o.h,ow=glc.width,oh=glc.height;glc.width=W;glc.height=H;gl.viewport(0,0,W,H);gl.uniform2f(GU.uRes,W,H);gl.uniform1f(GU.uTime,1.3);
  const lay=(img,u,L)=>{const iw=img.videoWidth||img.naturalWidth||img.width,ih=img.videoHeight||img.naturalHeight||img.height;GTX[u].src=null;upload(u,img);const r=Math.max(W/iw,H/ih),dw=iw*r,dh=ih*r;setL(L,{iw,ih,xf:[W/dw,H/dh,-((W-dw)/2)/dw,-((H-dh)/2)/dh],g:gradeVec(null,o.adj||S.set.adj)})};
  lay(o.A,0,'A');gl.uniform1f(GU.uHasA,1);if(o.B){lay(o.B,1,'B');gl.uniform1f(GU.uHasB,1)}else gl.uniform1f(GU.uHasB,0);gl.uniform1f(GU.uType,o.type);gl.uniform1f(GU.uP,o.p);gl.uniform1f(GU.uMB,0);gl.uniform1f(GU.uCA,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -870,7 +885,11 @@ function pathFile(f){const C=window.Capacitor;const url=f.webPath||(C&&C.convert
  const o={name:f.name||('media-'+Date.now()),size:f.size||0,type:f.mimeType||'video/quicktime',path:f.path,webUrl:url,isPath:true,
   async arrayBuffer(){return (await wf(url)).arrayBuffer()},
   slice(a,b){b=Math.min(b,o.size||b);return{size:Math.max(0,b-a),arrayBuffer:async()=>{const r=await wf(url,{headers:{Range:'bytes='+a+'-'+(b-1)}});const buf=await r.arrayBuffer();return r.status===206||buf.byteLength===b-a?buf:buf.slice(a,b)}}}};return o}
-async function pickNative(id){if(!isNative||Cap.getPlatform()!=='ios'||!['#fMain','#fBr'].includes(id))return null;const multi=$(id).multiple;
+const AUD_TYPES=['audio/mpeg','audio/mp3','audio/mp4','audio/x-m4a','audio/m4a','audio/aac','audio/wav','audio/x-wav','audio/aiff','audio/x-aiff','audio/x-caf','audio/flac','audio/ogg'];
+async function pickNativeAudio(id){const withVideo=id==='#fAud';
+ try{const r=await NP('FilePicker','pickFiles',{types:withVideo?AUD_TYPES.concat(['video/quicktime','video/mp4','video/x-m4v']):AUD_TYPES,limit:$(id).multiple?0:1,readData:false});return(r&&r.files||[]).filter(f=>f.path||f.webPath).map(f=>{const o=pathFile(f);if(!/^(audio|video)\//.test(o.type))o.type=/\.(mov|mp4|m4v)$/i.test(o.name)?'video/mp4':'audio/'+((o.name.split('.').pop()||'mpeg').toLowerCase().replace('mp3','mpeg'));return o})}
+ catch(e){const m=String(e&&e.message||e);if(/cancel/i.test(m))return[];S.lastErr='audio picker: '+m.slice(0,80);return null}}
+async function pickNative(id){if(isNative&&Cap.getPlatform()==='ios'&&(id==='#fMus'||id==='#fAud'))return pickNativeAudio(id);if(!isNative||Cap.getPlatform()!=='ios'||!['#fMain','#fBr'].includes(id))return null;const multi=$(id).multiple;
  try{const r=await NP('FilePicker','pickMedia',{skipTranscoding:true,limit:multi?0:1,readData:false});return(r&&r.files||[]).filter(f=>f.path||f.webPath).map(pathFile)}catch(e){const m=String(e&&e.message||e);if(/cancel/i.test(m))return[];S.lastErr='picker: '+m.slice(0,80);return null}}
 async function pick(id){const n=await pickNative(id);if(n)return n;return new Promise(res=>{const i=$(id);i.value='';i.onchange=()=>res([...i.files]);i.click()})}
 async function act(a){const it=selItem();
@@ -942,7 +961,7 @@ async function panel(name,it){it=it||selItem();const st=S.set;
    if(t==='btn'){if(n==='toall'){S.set.adj=Object.assign({},obj());S.clips.forEach(c=>delete c.adj);tg='all';toast('اتطبّق على كل الكليبات')}else{if(tg==='clip')clip.adj={};else S.set.adj={}}b.innerHTML=body()}
    need=3}));break}
  case 'audio':{hist();const mains=[...new Set(S.clips.map(c=>src(c.src)))].filter(x=>x&&x.kind==='video');const done=mains.some(x=>x.iso);
-  openSheet('تحسين الصوت','<div class="lbl" style="margin-top:0">عزل الصوت بالـ AI · ElevenLabs</div>'+(done?tog('useIso','استخدم الصوت المعزول (من غير دوشة)',mains.some(x=>x.useIso)):'<button class="btn" data-x="iso"><svg><use href="#i-spark"/></svg>اعزل الكلام عن الدوشة</button>')+'<p class="note">بيبعت صوت الفيديو لـ ElevenLabs ويرجّعه نضيف من غير دوشة ولا صدى ولا مزيكا خلفية.</p><div class="lbl">التحسين على الموبايل</div>'+tog('enhA','تحسين الصوت (وضوح + كومبريسور + ارتفاع)',st.enhA)+tog('denoise','تقليل الهيس',st.denoise)+(S.music?sl('mv','صوت المزيكا',0,1,.01,S.music.vol,pct):''),b=>wire(b,(t,n,v)=>{if(t==='btn'&&n==='iso'){closeSheet();runIso();return}if(t==='tog'&&n==='useIso'){if(S.playing)pause();mains.forEach(x=>{if(x.iso)x.useIso=v});return}if(t==='tog')st[n]=v;if(t==='range'){S.music.vol=v;b.querySelector('[data-o=mv]').textContent=pct(v)}initAudio();applyAudio()}));break}
+  openSheet('تحسين الصوت','<div class="lbl" style="margin-top:0">عزل الصوت بالـ AI · ElevenLabs</div>'+(done?tog('useIso','استخدم الصوت المعزول (من غير دوشة)',mains.some(x=>x.useIso)):'<button class="btn" data-x="iso"><svg><use href="#i-spark"/></svg>اعزل الكلام عن الدوشة</button>')+'<p class="note">بيبعت صوت الفيديو لـ ElevenLabs ويرجّعه نضيف من غير دوشة ولا صدى ولا مزيكا خلفية.</p><div class="lbl">التحسين على الموبايل</div>'+tog('enhA','تحسين الصوت (وضوح + كومبريسور + ارتفاع)',st.enhA)+'<div data-wrap="enhAmt"'+(st.enhA?'':' hidden')+'>'+sl('enhAmt','قوة التحسين',0,1,.05,st.enhAmt==null?1:st.enhAmt,pct)+'</div>'+tog('denoise','تقليل الهيس',st.denoise)+'<div data-wrap="dnAmt"'+(st.denoise?'':' hidden')+'>'+sl('dnAmt','قوة تقليل الهيس',0,1,.05,st.dnAmt==null?1:st.dnAmt,pct)+'</div><p class="note">ابدأ من 50% وعلّي لحد ما الصوت يبقى واضح من غير ما يبان «معمول». 100% = أقوى تحسين.</p>'+(S.music?sl('mv','صوت المزيكا',0,1,.01,S.music.vol,pct):''),b=>wire(b,(t,n,v)=>{if(t==='btn'&&n==='iso'){closeSheet();runIso();return}if(t==='tog'&&n==='useIso'){if(S.playing)pause();mains.forEach(x=>{if(x.iso)x.useIso=v});return}if(t==='tog'){st[n]=v;const w=b.querySelector('[data-wrap='+(n==='enhA'?'enhAmt':'dnAmt')+']');if(w)w.hidden=!v}if(t==='range'){if(n==='mv')S.music.vol=v;else st[n]=v;b.querySelector('[data-o='+n+']').textContent=pct(v)}initAudio();applyAudio()}));break}
  case 'music':{if(!S.music&&window.WATY&&WATY.musicLib){WATY.musicLib();break}if(!S.music){pick('#fMus').then(async fs=>{if(!fs.length)return;const s=await addSource(fs[0],'music');if(!s)return;edit(()=>{S.music={src:s.id,vol:.18}});initAudio();applyAudio();toast('اتضافت المزيكا')});break}
   const s=src(S.music.src);hist();openSheet('المزيكا','<div class="file"><svg><use href="#i-music"/></svg><span>'+esc(s?s.name:'')+'</span></div>'+sl('mv','صوت المزيكا',0,1,.01,S.music.vol,pct)+'<div style="height:10px"></div><button class="btn ghost" data-x="rep">غيّر المزيكا</button><div style="height:8px"></div><button class="btn ghost" data-x="rm">شيل المزيكا</button>',b=>wire(b,(t,n,v)=>{if(t==='range'){S.music.vol=v;b.querySelector('[data-o=mv]').textContent=pct(v);initAudio();applyAudio()}if(t==='btn'){if(v==='rm'||n==='rm'){edit(()=>{S.music=null});applyAudio();closeSheet()}else{S.music=null;closeSheet();act('music')}}}));break}
  case 'ratio':{const res=k=>{const[w,h]=ASP[k],m=1080/Math.min(w,h);return Math.round(w*m/2)*2+'×'+Math.round(h*m/2)*2};const cell=x=>{const[w,h]=ASP[x[0]],f=34/Math.max(w,h);return '<button class="chip arc'+(st.aspect===x[0]?' on':'')+'" data-v="'+x[0]+'"><i style="width:'+Math.round(w*f)+'px;height:'+Math.round(h*f)+'px"></i><b>'+x[0]+'</b><small dir="ltr">'+res(x[0])+'</small><small>'+(LANG==='en'?x[2]:x[1])+'</small></button>'};
@@ -1037,7 +1056,7 @@ $('#expBtn').onclick=()=>panel('export');
 function startExport(res,fps){res=res||1080;fps=fps||30;closeSheet();pause();initAudio();const mime=MIMES.find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}})||'';
  const[ew,eh]=expSize(res);cv.width=ew;cv.height=eh;ctx=cv.getContext('2d');
  const vs=cv.captureStream(fps);const tracks=[...vs.getVideoTracks()];if(recDest)tracks.push(...recDest.stream.getAudioTracks());
- try{rec=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime,videoBitsPerSecond:({720:8e6,1080:14e6,1440:24e6,2160:45e6}[res]||14e6)*(fps>=60?1.5:1)}:{})}catch(e){restoreCv();return toast(res>1080?'الجهاز ده مش بيدعم '+(res>=2160?'4K':'2K')+'، جرّب 1080p':'التصدير مش مدعوم هنا')}
+ try{rec=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime,videoBitsPerSecond:CFG.expBr?CFG.expBr*1e6:({720:8e6,1080:14e6,1440:24e6,2160:45e6}[res]||14e6)*(fps>=60?1.5:1)}:{})}catch(e){restoreCv();return toast(res>1080?'الجهاز ده مش بيدعم '+(res>=2160?'4K':'2K')+'، جرّب 1080p':'التصدير مش مدعوم هنا')}
  rec.onerror=()=>{if(!S.exporting)return;S.exporting=false;clearInterval(expTimer);pause();restoreCv();proc(false);toast(res>1080?'الجودة دي تقيلة على الجهاز، جرّب 1080p':'حصل خطأ في التصدير')};
  chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};rec.start(250);
  S.exporting=true;S.sel=null;renderTools();proc(true,'بنصدّر الفيديو…');$('#pSteps').innerHTML='<li class="do"><i></i>سيب الشاشة مفتوحة لحد ما يخلص</li>';$('#pCancel').hidden=false;
@@ -1063,7 +1082,7 @@ const WA=isNative&&Cap.getPlatform&&Cap.getPlatform()==='ios'?{extract:o=>NP('Wa
 async function nativeAudio(file){if(file.isPath&&file.path){const r=await WA.extract({path:file.path});return b64ToBuf(r.data)}const ext=((file.name||'').split('.').pop()||'mov').toLowerCase().replace(/[^a-z0-9]/g,'')||'mov';const name='src-'+Date.now()+'.'+ext,CH=3*1024*1024;
  for(let o=0;o<file.size;o+=CH){const d=await b64of(file.slice(o,o+CH));if(o===0)await FS.writeFile({path:name,data:d,directory:'CACHE'});else await FS.appendFile({path:name,data:d,directory:'CACHE'})}
  const{uri}=await FS.getUri({path:name,directory:'CACHE'});const r=await WA.extract({path:uri});return b64ToBuf(r.data)}
-function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.9.7 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
+function diag(){const v=S.sources.filter(x=>x.kind==='video').map(x=>x.name+' '+(x.file.size/1048576).toFixed(0)+'MB '+(x.file.type||'?')+' → '+(x.ana?'ok/'+x.how:x.ana===false?'FAIL '+(x.err||''):'pending')).join(' ; ');return 'v1.9.8 · '+(isNative?Cap.getPlatform():'web')+' · GL '+(GL_OK?'ok':'OFF '+glLog)+' · audio '+(AC?AC.state:'none')+' · '+(v||'no video')+(S.lastErr?' · lastErr: '+S.lastErr:'')+(PREV_CRASH?' · CLOSED LAST TIME DURING: '+PREV_CRASH:'')+' · clips '+S.clips.length+' · mem '+((performance.memory&&Math.round(performance.memory.usedJSHeapSize/1048576))||'?')+'MB'+(window.WATY&&WATY.licDiag?' · '+WATY.licDiag():'')}
 function beep(){const A=initAudio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.frequency.value=660;g.gain.setValueAtTime(.0001,A.currentTime);g.gain.exponentialRampToValueAtTime(.4,A.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.5);o.connect(g);g.connect(master);o.start();o.stop(A.currentTime+.55)}
 /* ---------- settings ---------- */
 const CFG={key:'',elKey:'',capProv:'eleven',model:'whisper-large-v3',lang:'ar',ttsModel:'eleven_multilingual_v2',voice:''};try{Object.assign(CFG,JSON.parse(localStorage.getItem('waty-cfg')||'{}'))}catch(e){}
@@ -1159,6 +1178,276 @@ if(LANG==='en')setLang('en');
 window.WATY=Object.assign(window.WATY||{},{S,A,CFG,src,cv,$,esc,clamp,nid,toast,openSheet,closeSheet,wire,chips,tog,sl,pct,edit,hist,renderAll,renderTL,renderTools,seek,pause,play,pick,addSource,EN,ENS,T:k=>T(k),need:()=>{need=4},TOOLS,setShClose:f=>{shOnClose=f},GLrender:(o)=>glThumb(o),fmt,isNative,NP:(a,b,c)=>NP(a,b,c),FS:()=>FS,SH:()=>SH,ease,easeIO,proc,busy:t=>busy(t),errMsg,showErr,wordTimes});
 Object.defineProperty(WATY,'ctx',{get(){return ctx},configurable:true});Object.defineProperty(WATY,'LANG',{get(){return LANG},configurable:true});
 window.WATY.more={initAudio:()=>initAudio(),get AC(){return AC},decodeVideoAudio,saveVideo,glThumb,grabFrame,layout,clipAt,item,PRESETS,PRESET_N,ADJ0,gradeVec,get GL_OK(){return GL_OK},bufSource,ASP,frame:()=>frame(),resetProject:()=>resetProject(),show:v=>show(v),mkClip:(s,a,b)=>mkClip(s,a,b),bgAnalyze:l=>bgAnalyze(l),setAspect:(v,q)=>setAspect(v,q),applyAudio:()=>applyAudio(),analyze:s=>analyze(s),snap:()=>snap(),restoreSnap:x=>restore(x),H,pathFile,LITE,wavFile:(b)=>wavFile(b),get cur(){return cur}};
+/* ==== export2 (frame-by-frame render) ==== */
+/* Waty Mobile — final render, frame by frame.
+   The old export filmed the preview while it played: whenever the phone was a little late drawing, that frame was simply
+   missing from the file, so the saved video stuttered. Here every frame is placed exactly (each video seeked to its
+   time and waited for), drawn, and handed to the phone's own H.264 encoder (WebCodecs); the sound is mixed separately,
+   offline, with the same voice chain. Nothing can be dropped, so the file is smooth whatever the phone's speed.
+   Options: resolution, fps (presets or your own), bitrate (auto / presets / your own), MP4 or MOV.
+   Phones without WebCodecs (iOS before 16.4) fall back to the old real-time export. */
+(() => {
+  'use strict';
+  const HAS_VE = typeof window.VideoEncoder === 'function' && typeof window.VideoFrame === 'function';
+  const APPLE = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+  const legacyStart = startExport;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const FPS = [24, 25, 30, 50, 60];
+  const BRS = [0, 8, 12, 16, 25, 40, 60];              // Mbps, 0 = auto
+  const autoBr = (res, fps) => ({ 720: 8, 1080: 16, 1440: 28, 2160: 50 }[res] || 16) * (fps > 30 ? 1.5 : 1);
+
+  /* =====================  the sheet  ===================== */
+  function openExport2() {
+    if (!S.clips.length) return toast('ضيف فيديو الأول');
+    let res = +CFG.expRes || 1080, fps = +CFG.expFps || 30, br = CFG.expBr == null ? 0 : +CFG.expBr, ff = CFG.expFmt === 'mov' ? 'mov' : 'mp4';
+    const ok = HAS_VE || (window.MediaRecorder && cv.captureStream);
+    const mb = () => br || autoBr(res, fps);
+    const info = () => { const [w, h] = expSize(res); return w + '×' + h + ' · ' + (+fps).toFixed(fps % 1 ? 2 : 0) + 'fps · ' + mb() + ' Mbps · ' + ff.toUpperCase() + ' · ' + fmt(S.dur) + ' · ≈ ' + Math.max(1, Math.round(mb() * S.dur / 8 + S.dur * .025)) + ' MB'; };
+    const custom = (n, v, ph, unit) => '<div class="crow" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input class="inp" data-cu="' + n + '" type="number" inputmode="decimal" step="any" placeholder="' + ph + '" value="' + (v || '') + '" style="flex:1;margin:0"><span class="note" style="margin:0">' + unit + '</span></div>';
+    openSheet('تصدير',
+      '<div class="lbl" style="margin-top:0">الجودة</div>' + chips('res', [[720, '720p'], [1080, '1080p'], [1440, '2K'], [2160, '4K']], res) +
+      '<div class="lbl">عدد الفريمات (fps)</div>' + chips('fps', FPS.map(f => [f, f + '']).concat([['c', 'كاستوم']]), FPS.includes(fps) ? fps : 'c') +
+      '<div data-w="fps"' + (FPS.includes(fps) ? ' hidden' : '') + '>' + custom('fps', FPS.includes(fps) ? '' : fps, 'مثلاً 29.97 أو 48', 'fps') + '</div>' +
+      '<div class="lbl">البيتريت</div>' + chips('br', BRS.map(b => [b, b ? b + '' : 'تلقائي']).concat([['c', 'كاستوم']]), BRS.includes(br) ? br : 'c') +
+      '<div data-w="br"' + (BRS.includes(br) ? ' hidden' : '') + '>' + custom('br', BRS.includes(br) ? '' : br, 'من 2 لـ 120', 'Mbps') + '</div>' +
+      '<div class="lbl">الصيغة</div>' + chips('fmt', [['mp4', 'MP4'], ['mov', 'MOV']], ff) +
+      '<p class="note" id="xInfo">' + info() + '</p>' +
+      '<p class="note">' + (HAS_VE ? 'التصدير بيترسم فريم فريم، فمستحيل يقطّع. ممكن ياخد وقت أطول من مدة الفيديو، فسيب الشاشة مفتوحة.' : 'الموبايل ده نظامه قديم (أقل من iOS 16.4)، فالتصدير هيتعمل بالطريقة القديمة. حدّث النظام عشان تصدير ناعم من غير تقطيع.') + '</p>' +
+      '<div style="height:12px"></div><button class="btn" data-x="go"' + (ok ? '' : ' disabled') + '><svg><use href="#i-export"/></svg>ابدأ التصدير</button>' + (ok ? '' : '<p class="note">الجهاز ده مش بيدعم التصدير.</p>'),
+      b => {
+        const upd = () => { CFG.expRes = res; CFG.expFps = fps; CFG.expBr = br; CFG.expFmt = ff; saveCfg(); b.querySelector('#xInfo').textContent = info(); };
+        b.addEventListener('input', e => { const i = e.target.closest('[data-cu]'); if (!i) return; const v = parseFloat(i.value);
+          if (i.dataset.cu === 'fps' && v >= 1 && v <= 120) fps = Math.round(v * 1000) / 1000; if (i.dataset.cu === 'br' && v >= 1 && v <= 200) br = Math.round(v * 10) / 10; upd(); });
+        wire(b, (t, n, v) => {
+          if (t === 'chip') {
+            if (n === 'res') res = +v; else if (n === 'fmt') ff = v;
+            else { const w = b.querySelector('[data-w=' + n + ']'); if (v === 'c') { w.hidden = false; const i = w.querySelector('input'); i.focus(); const x = parseFloat(i.value); if (n === 'fps' && x >= 1) fps = x; if (n === 'br' && x >= 1) br = x; } else { w.hidden = true; if (n === 'fps') fps = +v; else br = +v; } }
+            upd();
+          }
+          if (t === 'btn' && n === 'go') { closeSheet(); if (HAS_VE) render({ res, fps, br: mb(), fmt: ff }).catch(fail); else legacyStart(res, Math.round(fps)); }
+        });
+      });
+  }
+  openExport = openExport2;
+
+  /* =====================  frame placement  ===================== */
+  let useRVFC = true, rvfcMiss = 0;
+  function setT(e, w, touched) { w += .003; /* a hair inside the frame: exactly on a frame edge the decoder may show the frame before */ const d = e.duration; if (isFinite(d) && d > 0) w = Math.min(w, d - .001); w = Math.max(0, w); if (Math.abs(e.currentTime - w) > .0005) { e.currentTime = w; touched.add(e); } }
+  function settle(e) {
+    if (!e.seeking && e.readyState >= 2) return Promise.resolve();
+    return new Promise(res => { let done = false; const f = () => { if (done || e.seeking || e.readyState < 2) return; end(); };
+      const end = () => { done = true; ['seeked', 'canplay', 'loadeddata'].forEach(k => e.removeEventListener(k, f)); clearTimeout(to); res(); };
+      ['seeked', 'canplay', 'loadeddata'].forEach(k => e.addEventListener(k, f)); const to = setTimeout(end, 4000); });
+  }
+  function presented(e) {      // the decoded picture of the new time is ready (where the phone can tell us)
+    if (!useRVFC || !e.requestVideoFrameCallback) return new Promise(r => requestAnimationFrame(() => r()));
+    return Promise.race([new Promise(r => e.requestVideoFrameCallback(() => r(true))), sleep(150).then(() => false)])
+      .then(hit => { if (hit) rvfcMiss = 0; else if (++rvfcMiss >= 4) useRVFC = false; });
+  }
+  async function placeAt(t) {
+    const touched = new Set();
+    S.t = t; const i = clipAt(t);
+    if (i !== cur) enterClip(i, cur >= 0);
+    const c = S.clips[i]; if (c && c.el) setT(c.el, c.in + (t - c.s) * c.speed, touched);
+    if (GL_OK) { const pv = syncPrev(i); if (pv) touched.add(pv); }
+    syncBroll(); for (const b of S.broll) { const s = src(b.src); if (s && s.kind === 'video' && t >= b.start && t < b.start + b.dur) setT(s.els[0], b.in + (t - b.start), touched); }
+    for (const l of S.layers) {
+      const on = t >= l.start && t < l.start + l.dur; if (!on) continue;
+      if (l.kind === 'car') for (const id of l.items || []) { const s = src(id); if (!s || s.kind !== 'video') continue; const e = s.els[0]; const d = isFinite(e.duration) && e.duration > 0 ? e.duration : 1; setT(e, (t - l.start) % d, touched); }
+      if (l.kind === 'pip') { const s = src(l.src); if (s && s.kind === 'video') setT(s.els[0], (l.in || 0) + (t - l.start), touched); }
+    }
+    const list = [...touched]; await Promise.all(list.map(settle)); if (list.length) await Promise.all(list.map(presented));
+  }
+
+  /* =====================  sound: mixed offline with the same chain  ===================== */
+  async function renderAudio(sr) {
+    const lead = .06, len = Math.ceil((S.dur + lead + .05) * sr);
+    const X = new OfflineAudioContext(2, len, sr);
+    const G = buildGraph(X); await G.ready; applyGraph(G, S.set, S.music ? S.music.vol : 0);
+    const sv = { AC, vIn, musicG, voG, nodes, t0ctx, t0, St: S.t };
+    AC = X; vIn = G.vIn; musicG = G.musicG; voG = G.voG; nodes = []; S.t = 0;
+    try { startAudio(); } finally { nodes = sv.nodes; AC = sv.AC; vIn = sv.vIn; musicG = sv.musicG; voG = sv.voG; t0ctx = sv.t0ctx; t0 = sv.t0; S.t = sv.St; }
+    const buf = await X.startRendering();
+    const off = Math.round(lead * sr), n = Math.round(S.dur * sr), L = new Float32Array(n), R = new Float32Array(n);
+    const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a;
+    L.set(a.subarray(off, off + n)); R.set(b.subarray(off, off + n));
+    return { sr, n, ch: [L, R] };
+  }
+  async function aacSupported(sr) {
+    if (typeof window.AudioEncoder !== 'function') return false;
+    try { const r = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 192000 }); return !!r.supported; } catch (e) { return false; }
+  }
+  async function encodeAAC(A) {
+    const out = []; let desc = null;
+    const enc = new AudioEncoder({ output: (ch, meta) => { if (meta && meta.decoderConfig && meta.decoderConfig.description && !desc) desc = new Uint8Array(meta.decoderConfig.description.buffer ? meta.decoderConfig.description.buffer.slice(meta.decoderConfig.description.byteOffset || 0, (meta.decoderConfig.description.byteOffset || 0) + meta.decoderConfig.description.byteLength) : meta.decoderConfig.description); const d = new Uint8Array(ch.byteLength); ch.copyTo(d); out.push(d); }, error: e => { throw e; } });
+    enc.configure({ codec: 'mp4a.40.2', sampleRate: A.sr, numberOfChannels: 2, bitrate: 192000 });
+    const step = 4800;
+    for (let o = 0; o < A.n; o += step) {
+      const k = Math.min(step, A.n - o), pl = new Float32Array(k * 2); pl.set(A.ch[0].subarray(o, o + k), 0); pl.set(A.ch[1].subarray(o, o + k), k);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: A.sr, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round(o * 1e6 / A.sr), data: pl }); enc.encode(ad); ad.close();
+      if (enc.encodeQueueSize > 8) await sleep(1);
+    }
+    await enc.flush(); enc.close();
+    if (!desc) desc = new Uint8Array([0x11, 0x90]);                 // AAC-LC, 48 kHz, stereo
+    return { codec: 'aac', samples: out, desc, sr: A.sr, prime: APPLE ? 2112 : 1024 };
+  }
+  function pcm(A) {      // 16-bit little endian, interleaved, blocks of 0.1 s (MOV 'sowt')
+    const blocks = [], step = Math.round(A.sr / 10);
+    for (let o = 0; o < A.n; o += step) { const k = Math.min(step, A.n - o), d = new Uint8Array(k * 4), v = new DataView(d.buffer);
+      for (let i = 0; i < k; i++) { for (let c = 0; c < 2; c++) { const x = Math.max(-1, Math.min(1, A.ch[c][o + i])); v.setInt16(i * 4 + c * 2, x < 0 ? x * 32768 : x * 32767, true); } }
+      blocks.push({ data: d, frames: k }); }
+    return { codec: 'pcm', blocks, sr: A.sr, frames: A.n };
+  }
+
+  /* =====================  video encoder  ===================== */
+  async function pickCodec(w, h, fps, bitrate) {
+    const list = ['avc1.640034', 'avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0034', 'avc1.4D0028', 'avc1.42E034', 'avc1.42E028', 'avc1.42001F'];
+    for (const codec of list) { const cfg = { codec, width: w, height: h, bitrate, framerate: fps, avc: { format: 'avc' }, latencyMode: 'quality' };
+      try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return cfg; } catch (e) { /* next */ }
+      try { delete cfg.latencyMode; const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return cfg; } catch (e) { /* next */ } }
+    return null;
+  }
+
+  /* =====================  the render  ===================== */
+  let job = null;
+  function fail(e) { const m = String(e && e.message || e); S.lastErr = 'export: ' + m.slice(0, 200); restore(); toast(/memory|quota|allocation/i.test(m) ? 'الذاكرة مش مكفية، جرّب جودة أقل' : 'حصل خطأ في التصدير: ' + m.slice(0, 70)); }
+  function restore() {
+    if (!job) return; const j = job; job = null;
+    S.exporting = false; for (const [e, m] of j.muted) { e.muted = m; e.playbackRate = 1; }
+    const [w, h] = PVS(S.set.aspect); cv.width = w; cv.height = h; ctx = cv.getContext('2d'); need = 4;
+    if (j.lock) try { j.lock.release(); } catch (e) { /* ignore */ }
+    clearInterval(j.ui); proc(false); seek(Math.min(j.t0 || 0, Math.max(0, S.dur - .01)));
+  }
+  async function render(o) {
+    pause(); initAudio();
+    const wait = [...new Set(S.clips.map(c => src(c.src)))].filter(x => x && x.anaP && x.ana === null);
+    if (wait.length) { toast('بنجهّز الصوت…'); await Promise.all(wait.map(x => x.anaP)); }
+    const [W, H] = expSize(o.res), fps = o.fps, bitrate = Math.round(o.br * 1e6);
+    const vcfg = await pickCodec(W, H, fps, bitrate);
+    if (!vcfg) { if (o.res > 1080) return toast('الموبايل ده مش بيدعم ' + (o.res >= 2160 ? '4K' : '2K') + '، جرّب 1080p'); return legacyStart(o.res, Math.round(fps)); }
+    job = { cancel: false, muted: new Map(), t0: S.t, lock: null, ui: 0, n: 0, N: 0, phase: 'audio' };
+    S.exporting = true; S.sel = null; renderTools();
+    proc(true, 'بنصدّر الفيديو…'); $('#pCancel').hidden = false; $('#pBar').style.width = '0%';
+    const steps = () => { const j = job; if (!j) return; $('#pSteps').innerHTML = '<li class="' + (j.phase === 'audio' ? 'do' : 'ok') + '"><i></i>الصوت</li><li class="' + (j.phase === 'video' ? 'do' : j.phase === 'save' ? 'ok' : '') + '"><i></i>الصورة' + (j.phase === 'video' ? ' · فريم ' + j.n + ' من ' + j.N : '') + '</li><li class="' + (j.phase === 'save' ? 'do' : '') + '"><i></i>تجميع الملف</li><li><i></i>سيب الشاشة مفتوحة لحد ما يخلص</li>'; $('#pBar').style.width = (j.phase === 'audio' ? 2 : j.phase === 'save' ? 99 : Math.max(3, Math.round(j.n / Math.max(1, j.N) * 97))) + '%'; };
+    job.ui = setInterval(steps, 250); steps();
+    try { if (navigator.wakeLock) job.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ }
+
+    // sound
+    const sr = 48000; let fmt = o.fmt, aud = null;
+    const A = await renderAudio(sr); if (!job || job.cancel) return;
+    if (await aacSupported(sr)) { try { aud = await encodeAAC(A); } catch (e) { aud = null; S.lastErr = 'aac: ' + String(e && e.message || e).slice(0, 80); } }
+    if (!aud) { aud = pcm(A); if (fmt === 'mp4') { fmt = 'mov'; toast('الموبايل ده مش بيعمل صوت AAC، هيطلع MOV'); } }
+    if (!job || job.cancel) return;
+
+    // picture
+    job.phase = 'video';
+    for (const s of S.sources) for (const e of s.els || []) { if (!job.muted.has(e)) job.muted.set(e, e.muted); e.muted = true; if (e.readyState < 2) { try { await e.play(); e.pause(); } catch (x) { /* ignore */ } } }
+    cv.width = W; cv.height = H; ctx = cv.getContext('2d'); cur = -1;
+    const vs = []; let avcC = null, encErr = null;
+    const enc = new VideoEncoder({ output: (ch, meta) => { if (meta && meta.decoderConfig && meta.decoderConfig.description && !avcC) { const d = meta.decoderConfig.description; avcC = new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset || 0, (d.byteOffset || 0) + d.byteLength) : d); } const b = new Uint8Array(ch.byteLength); ch.copyTo(b); vs.push({ data: b, key: ch.type === 'key', pts: ch.timestamp }); }, error: e => { encErr = e; } });
+    enc.configure(vcfg);
+    const N = Math.max(1, Math.round(S.dur * fps)); job.N = N; const gop = Math.max(1, Math.round(fps * 2));
+    for (let f = 0; f < N; f++) {
+      if (!job || job.cancel) { try { enc.close(); } catch (e) { /* ignore */ } return; }
+      if (encErr) throw encErr;
+      await placeAt(Math.min(f / fps, S.dur - .0005));
+      frame();
+      const vf = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(vf, { keyFrame: f % gop === 0 }); vf.close(); job.n = f + 1;
+      while (enc.encodeQueueSize > 3) await sleep(2);
+    }
+    await enc.flush(); enc.close(); if (encErr) throw encErr;
+    if (!avcC) throw new Error('no avcC');
+    job.phase = 'save'; steps(); await sleep(30);
+    const blob = mux({ fmt, W, H, fps, video: vs, avcC, audio: aud, dur: S.dur });
+    restore();
+    lastBlob = blob; result(blob, fmt);
+  }
+  { const old = $('#pCancel').onclick; $('#pCancel').onclick = e => { if (job) { job.cancel = true; restore(); toast('اتلغى التصدير'); } else if (old) old(e); }; }
+
+  function result(blob, fmt) {
+    const url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(1);
+    openSheet('الفيديو جاهز', '<div id="res"><video controls playsinline src="' + url + '"></video></div><p class="note" style="margin:0 0 12px">' + fmt.toUpperCase() + ' · ' + mb + ' MB</p><button class="btn" data-x="save"><svg><use href="#i-export"/></svg>احفظ أو شارك الفيديو</button><p class="note">اختار «حفظ الفيديو» أو «Save Video» عشان يتحفظ في الاستوديو.</p>',
+      b => wire(b, async t => { if (t !== 'btn') return; try { await saveVideo(blob, 'waty-reel-' + Date.now() + '.' + fmt); } catch (e) { const m = String(e && e.message || e); if (!/cancel/i.test(m)) toast('مقدرناش نحفظ: ' + m.slice(0, 60)); } }));
+  }
+
+  /* =====================  MP4 / MOV writer  ===================== */
+  const enc8 = new TextEncoder();
+  function cat(parts) { let n = 0; for (const p of parts) n += p.length; const o = new Uint8Array(n); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; }
+  const u32 = n => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  const u16 = n => new Uint8Array([(n >>> 8) & 255, n & 255]);
+  const u8 = n => new Uint8Array([n & 255]);
+  const z = n => new Uint8Array(n);
+  const s4 = s => enc8.encode(s);
+  function box(type, ...parts) { const body = cat(parts); return cat([u32(body.length + 8), s4(type), body]); }
+  function fbox(type, v, fl, ...parts) { return box(type, u8(v), new Uint8Array([(fl >> 16) & 255, (fl >> 8) & 255, fl & 255]), ...parts); }
+  const MATRIX = cat([u32(0x10000), u32(0), u32(0), u32(0), u32(0x10000), u32(0), u32(0), u32(0), u32(0x40000000)]);
+  function desc(tag, body) { const n = body.length; return cat([u8(tag), new Uint8Array([0x80 | ((n >> 21) & 127), 0x80 | ((n >> 14) & 127), 0x80 | ((n >> 7) & 127), n & 127]), body]); }
+  function runs(arr) { const r = []; for (const x of arr) { const l = r[r.length - 1]; if (l && l[1] === x) l[0]++; else r.push([1, x]); } return r; }
+
+  function mux(o) {
+    const mov = o.fmt === 'mov', now = Math.floor(Date.now() / 1000) + 2082844800, MT = 1000;
+    const vts = Math.round(o.fps * 1000), vd = 1000, nV = o.video.length;
+    // decode times vs presentation times (in case the encoder reordered frames)
+    const pts = o.video.map(s => Math.round(s.pts * vts / 1e6)); let shift = 0; for (let i = 0; i < nV; i++) shift = Math.max(shift, i * vd - pts[i]);
+    const ctts = pts.map((p, i) => p - i * vd + shift), needCtts = ctts.some(x => x !== 0);
+    // chunks in time order: each video sample its own chunk, sound in its blocks
+    const chunks = [];
+    o.video.forEach((s, i) => chunks.push({ tr: 1, t: i / o.fps, data: s.data }));
+    const A = o.audio; let aSizes = [], aPer = [];
+    if (A.codec === 'aac') A.samples.forEach((d, i) => { chunks.push({ tr: 2, t: i * 1024 / A.sr, data: d }); aSizes.push(d.length); aPer.push(1); });
+    else { let fr = 0; A.blocks.forEach(b => { chunks.push({ tr: 2, t: fr / A.sr, data: b.data }); aPer.push(b.frames); fr += b.frames; }); }
+    chunks.sort((a, b) => a.t - b.t || a.tr - b.tr);
+    const dur = Math.round(o.dur * MT);
+    const build = mdatStart => {
+      let off = mdatStart; const vOff = [], aOff = [];
+      for (const c of chunks) { (c.tr === 1 ? vOff : aOff).push(off); off += c.data.length; }
+      const big = off > 0xFFFFFFFF;
+      const co = list => big ? fbox('co64', 0, 0, u32(list.length), ...list.map(x => cat([u32(Math.floor(x / 4294967296)), u32(x >>> 0)]))) : fbox('stco', 0, 0, u32(list.length), ...list.map(u32));
+      const stsc = per => { const r = runs(per); let first = 1; const ent = []; for (const [n, spc] of r) { ent.push(cat([u32(first), u32(spc), u32(1)])); first += n; } return fbox('stsc', 0, 0, u32(ent.length), ...ent); };
+      const hdlr = (t, name) => fbox('hdlr', 0, 0, mov ? s4('mhlr') : u32(0), s4(t), z(12), enc8.encode(name), u8(0));
+      const dinf = box('dinf', fbox('dref', 0, 0, u32(1), fbox('url ', 0, 1)));
+      const elst = (segDur, mediaTime) => box('edts', fbox('elst', 0, 0, u32(1), u32(segDur), u32(mediaTime), u32(0x10000)));
+      // video track
+      const avc1 = box('avc1', z(6), u16(1), u16(0), u16(0), z(12), u16(o.W), u16(o.H), u32(0x480000), u32(0x480000), u32(0), u16(1), z(32), u16(0x18), u16(0xFFFF), box('avcC', o.avcC), box('pasp', u32(1), u32(1)));
+      const vStbl = box('stbl', fbox('stsd', 0, 0, u32(1), avc1), fbox('stts', 0, 0, u32(1), u32(nV), u32(vd)),
+        ...(needCtts ? [fbox('ctts', 0, 0, ...(() => { const r = runs(ctts); return [u32(r.length), ...r.map(([n, v]) => cat([u32(n), u32(v)]))]; })())] : []),
+        fbox('stss', 0, 0, ...(() => { const k = []; o.video.forEach((s, i) => { if (s.key) k.push(i + 1); }); if (!k.length) k.push(1); return [u32(k.length), ...k.map(u32)]; })()),
+        stsc(o.video.map(() => 1)), fbox('stsz', 0, 0, u32(0), u32(nV), ...o.video.map(s => u32(s.data.length))), co(vOff));
+      const vDurMedia = nV * vd;
+      const vTrak = box('trak', fbox('tkhd', 0, 3, u32(now), u32(now), u32(1), u32(0), u32(dur), z(8), u16(0), u16(0), u16(0), u16(0), MATRIX, u32(o.W * 65536), u32(o.H * 65536)),
+        ...(shift ? [elst(dur, shift)] : []),
+        box('mdia', fbox('mdhd', 0, 0, u32(now), u32(now), u32(vts), u32(vDurMedia), u16(0x55c4), u16(0)), hdlr('vide', 'VideoHandler'),
+          box('minf', fbox('vmhd', 0, 1, z(8)), dinf, vStbl)));
+      // sound track
+      let entry, aStts, aStsz, aMediaDur, prime = 0;
+      if (A.codec === 'aac') {
+        const esds = fbox('esds', 0, 0, desc(3, cat([u16(1), u8(0), desc(4, cat([u8(0x40), u8(0x15), z(3), u32(192000), u32(192000), desc(5, A.desc)])), desc(6, u8(2))])));
+        entry = box('mp4a', z(6), u16(1), z(8), u16(2), u16(16), u16(0), u16(0), u32(A.sr * 65536), esds);
+        aStts = fbox('stts', 0, 0, u32(1), u32(A.samples.length), u32(1024)); aStsz = fbox('stsz', 0, 0, u32(0), u32(aSizes.length), ...aSizes.map(u32));
+        aMediaDur = A.samples.length * 1024; prime = Math.min(A.prime, Math.max(0, aMediaDur - 1));
+      } else {
+        entry = box('sowt', z(6), u16(1), u16(0), u16(0), u32(0), u16(2), u16(16), u16(0), u16(0), u32(A.sr * 65536));
+        aStts = fbox('stts', 0, 0, u32(1), u32(A.frames), u32(1)); aStsz = fbox('stsz', 0, 0, u32(4), u32(A.frames)); aMediaDur = A.frames;
+      }
+      const aTrak = box('trak', fbox('tkhd', 0, 3, u32(now), u32(now), u32(2), u32(0), u32(dur), z(8), u16(0), u16(1), u16(0x100), u16(0), MATRIX, u32(0), u32(0)),
+        elst(dur, prime),
+        box('mdia', fbox('mdhd', 0, 0, u32(now), u32(now), u32(A.sr), u32(aMediaDur), u16(0x55c4), u16(0)), hdlr('soun', 'SoundHandler'),
+          box('minf', fbox('smhd', 0, 0, u16(0), u16(0)), dinf, box('stbl', fbox('stsd', 0, 0, u32(1), entry), aStts, stsc(aPer), aStsz, co(aOff)))));
+      const mvhd = fbox('mvhd', 0, 0, u32(now), u32(now), u32(MT), u32(dur), u32(0x10000), u16(0x100), z(10), MATRIX, z(24), u32(3));
+      return { moov: box('moov', mvhd, vTrak, aTrak), big, end: off };
+    };
+    const ftyp = mov ? box('ftyp', s4('qt  '), u32(0x20050300), s4('qt  ')) : box('ftyp', s4('isom'), u32(0x200), s4('isom'), s4('iso2'), s4('avc1'), s4('mp41'));
+    let mdatBody = 0; for (const c of chunks) mdatBody += c.data.length;
+    const largeMdat = mdatBody + 8 > 0xFFFFFFFF, mh = largeMdat ? 16 : 8;
+    const first = build(0); const start = ftyp.length + first.moov.length + mh; let m = build(start);
+    if (m.moov.length !== first.moov.length) m = build(ftyp.length + m.moov.length + mh);
+    const mdatHead = largeMdat ? cat([u32(1), s4('mdat'), u32(Math.floor((mdatBody + 16) / 4294967296)), u32((mdatBody + 16) >>> 0)]) : cat([u32(mdatBody + 8), s4('mdat')]);
+    return new Blob([ftyp, m.moov, mdatHead, ...chunks.map(c => c.data)], { type: mov ? 'video/quicktime' : 'video/mp4' });
+  }
+  window.WatyMux = mux; WATY.exportBlob = () => lastBlob; WATY.openExport = () => openExport();      // for tests
+})();
+
 window.__waty={S,A,decodeVideoAudio,aacFromMp4,addSource,keeps,analyze,syncScript,renderAll,seek,play,pause,act,panel};
 }
 </script>

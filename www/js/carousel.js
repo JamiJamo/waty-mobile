@@ -19,7 +19,12 @@ const STY = [
 ];
 const PAL = [['#38D7FF', '#2E6BFF'], ['#B47BFF', '#E83CC9'], ['#2EE59D', '#0FA3B1'], ['#FFC531', '#FF7A2E'], ['#FF3B5C', '#B5179E'], ['#7B2FF7', '#3A0CA3'], ['#00C2FF', '#7B2FF7'], ['#FF9A3C', '#FF3B5C']];
 
-function mediaOf(id) { const s = W.src(id); if (!s) return null; if (s.kind === 'image') return { img: s.img, w: s.w, h: s.h }; const e = s.els[0]; if (!e || e.readyState < 2 || !e.videoWidth) return null; return { img: e, w: e.videoWidth, h: e.videoHeight }; }
+/* iPhone: a video that was never played has no picture yet (readyState < 2), so the card stayed empty or the carousel
+   looked missing. Wake it once (muted play → pause) and keep its last good frame to draw meanwhile. */
+function mediaOf(id) { const s = W.src(id); if (!s) return null; if (s.kind === 'image') return s.img ? { img: s.img, w: s.w, h: s.h } : null; const e = s.els && s.els[0]; if (!e) return null;
+  if (e.readyState < 2 || !e.videoWidth) { if (!e._woke) { e._woke = 1; e.muted = true; e.playsInline = true; const p = e.play(); if (p && p.then) p.then(() => { if (!S.playing) e.pause(); W.need(); }, () => {}); } return s._poster || null; }
+  if (!s._poster && !s._posterBusy) { s._posterBusy = 1; try { const c = document.createElement('canvas'), k = 320 / Math.max(e.videoWidth, e.videoHeight); c.width = Math.round(e.videoWidth * k); c.height = Math.round(e.videoHeight * k); c.getContext('2d').drawImage(e, 0, 0, c.width, c.height); s._poster = { img: c, w: c.width, h: c.height }; } catch (x) { /* ignore */ } }
+  return { img: e, w: e.videoWidth, h: e.videoHeight }; }
 function blockAnim(ctx, l, t, sz) {
   const st = L.animState(l, t); let a = 1;
   if (st.id && L.ANIMS[st.id]) { const f = L.ANIMS[st.id][4](st.q, 0, 1, {}) || {}; ctx.translate((f.x || 0) * sz, (f.y || 0) * sz); if (f.r) ctx.rotate(f.r); const s = f.s ?? 1; ctx.scale(s * (f.sx ?? 1), s * (f.sy ?? 1)); a = f.a ?? 1; }
@@ -90,7 +95,7 @@ L.RENDER.car = (ctx, l, Wd, Hd, t, box) => {
     const back = cy2 < 0 || cx2 < 0, depth = o.z < 0 ? Math.min(.55, -o.z / (Wd * 2.2)) : 0;
     ctx.save(); ctx.translate(o.x * p, o.y * p); if (o.rz) ctx.rotate(o.rz); if (o.a != null) ctx.globalAlpha *= clamp(o.a, 0, 1);
     ctx.transform(s * Math.max(.06, Math.abs(cy2)), Math.sin(o.ry || 0) * .14 * s, Math.sin(o.rx || 0) * .14 * s, s * Math.max(.06, Math.abs(cx2)), 0, 0);
-    card(ctx, l, o.i, demo ? null : items[o.i], cw, ch, depth + (back ? .25 : 0)); ctx.restore();
+    try { card(ctx, l, o.i, demo ? null : items[o.i], cw, ch, depth + (back ? .25 : 0)); } catch (e) { S.lastErr = 'carousel: ' + String(e && e.message || e).slice(0, 80); } ctx.restore();
   });
   box.push({ id: l.id, cx, cy, w: Math.min(Wd, cw * 3), h: ch * 1.4, rot: l.rot || 0 });
 };
