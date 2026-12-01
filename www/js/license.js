@@ -7,7 +7,7 @@
   'use strict';
   const W = window.WATY; if (!W) return;
   const ENFORCE = true;
-  const APPVER = '1.8.6';
+  const APPVER = '1.9.0';
   const SERVER = 'https://waty-license.mostafajamica.workers.dev';
   const RELAYS = ['https://lic.mostafadiaa.com'];
   const WHATSAPP = '201022114168';
@@ -231,7 +231,7 @@
   W.licDiag = () => 'lic ' + (ENFORCE ? 'ON' : 'report') + ' ' + STATE.why + (STATE.pl ? '/' + STATE.pl.s : '') + ' · code ' + (MACHINE || 'none' + (MID_ERR ? ' (' + MID_ERR + ')' : '')) + ' · srv ' + ACTIVE.replace('https://', '') + ' · subtle ' + (SUBTLE ? (SUBTLE.js ? 'js' : 'yes') : 'NO') + (lastErr ? ' · licErr ' + lastErr : '');
 
   /* ---------- gate API ---------- */
-  W.lic = { post: (p, b) => post(p, Object.assign({}, b)), name: () => STORE.name || '', ok: () => ENFORCE ? refresh().ok : true, guard: () => { if (!ENFORCE) return true; const ok = refresh().ok; if (!ok) show(); return ok; }, state: () => STATE, machine: () => MACHINE, check: () => check('check'), _readToken: readToken, _evaluate: evaluate, _store: STORE, _setPL: p => { PL = p; } };
+  W.lic = { server: () => ACTIVE, post: (p, b) => post(p, Object.assign({}, b)), name: () => STORE.name || '', ok: () => ENFORCE ? refresh().ok : true, guard: () => { if (!ENFORCE) return true; const ok = refresh().ok; if (!ok) show(); return ok; }, state: () => STATE, machine: () => MACHINE, check: () => check('check'), _readToken: readToken, _evaluate: evaluate, _store: STORE, _setPL: p => { PL = p; } };
 
   /* ---------- start ---------- */
   (async () => {
