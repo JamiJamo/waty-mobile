@@ -41,8 +41,8 @@ const extOf = (name, type) => { const m = /\.([a-z0-9]{2,5})$/i.exec(name || '')
 /* ---------- media files ---------- */
 async function storeBlob(pid, sid, name, blob, onp) {          // File / Blob -> storage, returns stored path
   if (!NATIVE) { await idbOp('media', 'readwrite', st => st.put(blob, pid + '/' + sid)); return pid + '/' + sid; }
-  await mkdir('waty/m/' + pid); const path = 'waty/m/' + pid + '/' + sid + '.' + extOf(name, blob.type); const CH = 6 * 1024 * 1024;
-  for (let o = 0; o < blob.size || o === 0; o += CH) { const d = await b64(blob.slice(o, o + CH)); if (o === 0) await NP('Filesystem', 'writeFile', { path, data: d, directory: DIR }); else await NP('Filesystem', 'appendFile', { path, data: d, directory: DIR }); if (onp) onp(Math.min(1, (o + CH) / Math.max(1, blob.size))); if (!blob.size) break; await sleep(0); }
+  await mkdir('waty/m/' + pid); const path = 'waty/m/' + pid + '/' + sid + '.' + extOf(name, blob.type); const CH = 2 * 1024 * 1024;
+  for (let o = 0; o < blob.size || o === 0; o += CH) { while (S.playing || S.exporting || document.visibilityState === 'hidden' && o > 0) await sleep(800); await sleep(120); const d = await b64(blob.slice(o, o + CH)); if (o === 0) await NP('Filesystem', 'writeFile', { path, data: d, directory: DIR }); else await NP('Filesystem', 'appendFile', { path, data: d, directory: DIR }); if (onp) onp(Math.min(1, (o + CH) / Math.max(1, blob.size))); if (!blob.size) break; await sleep(0); }
   return path;
 }
 async function storeSource(pid, s) {
@@ -95,7 +95,7 @@ async function saveNow(force) {
   } catch (e) { S.lastErr = 'save: ' + String(e && e.message || e).slice(0, 80); }
   finally { saving = false; }
 }
-setInterval(() => { if (document.querySelector('#editor.on')) saveNow(); }, 4000);
+setInterval(() => { if (document.querySelector('#editor.on') && !S.playing && !S.exporting) saveNow(); }, 6000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(true); });
 window.addEventListener('pagehide', () => saveNow(true));
 
