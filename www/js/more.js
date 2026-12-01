@@ -163,7 +163,7 @@ function applyRamp(c, f, mute) {
   for (let i = 0; i < N; i++) { const a = c.in + len * i / N, b = c.in + len * (i + 1) / N; const sp = Math.round(clamp(f((i + .5) / N), .2, 4) * 100) / 100; const x = Object.assign({}, c, { id: i ? nid() : c.id, in: a, out: b, speed: sp, ramp: id, tr: i ? { type: 'none', dur: c.tr.dur } : c.tr }); if (mute) x.vol = 0; delete x.el; segs.push(x); }
   const i = S.clips.indexOf(c); S.clips.splice(i, 1, ...segs);
 }
-function unRamp(c) { const g = S.clips.filter(x => x.ramp && x.ramp === c.ramp); if (g.length < 2) { delete c.ramp; c.speed = 1; return; } const f = g[0], last = g[g.length - 1]; const i = S.clips.indexOf(f); const n = Object.assign({}, f, { out: last.out, speed: 1, vol: g[0].vol || 1 }); delete n.ramp; delete n.el; S.clips = S.clips.filter(x => !g.includes(x)); S.clips.splice(i, 0, n); }
+function unRamp(c) { const g = S.clips.filter(x => x.ramp && x.ramp === c.ramp); if (g.length < 2) { delete c.ramp; c.speed = 1; return c; } const f = g[0], last = g[g.length - 1]; const i = S.clips.indexOf(f); const n = Object.assign({}, f, { out: last.out, speed: 1, vol: g[0].vol || 1 }); delete n.ramp; delete n.el; S.clips = S.clips.filter(x => !g.includes(x)); S.clips.splice(i, 0, n); return n; }
 
 /* =====================  PREVIEW TILES  ===================== */
 const tileWH = () => { const a = M.ASP[S.set.aspect] || M.ASP['9:16']; const w = 120; return [w, Math.round(w * a[1] / a[0])]; };
@@ -349,13 +349,19 @@ L.RENDER.logo = (ctx, l, Wd, Hd, t, box) => {
 };
 
 /* ---------- drawn under captions: effects, split / PiP, before-after, images ---------- */
-const PIPL = [['top', 'نص فوق', 'Top half'], ['bottom', 'نص تحت', 'Bottom half'], ['left', 'نص شمال', 'Left half'], ['right', 'نص يمين', 'Right half'], ['pipTR', 'صغير فوق يمين', 'PiP top right'], ['pipTL', 'صغير فوق شمال', 'PiP top left'], ['pipBR', 'صغير تحت يمين', 'PiP bottom right'], ['circle', 'دايرة', 'Circle']];
+const PIPL = [['free', 'أوفرلاي حر', 'Free overlay'], ['top', 'نص فوق', 'Top half'], ['bottom', 'نص تحت', 'Bottom half'], ['left', 'نص شمال', 'Left half'], ['right', 'نص يمين', 'Right half'], ['pipTR', 'صغير فوق يمين', 'PiP top right'], ['pipTL', 'صغير فوق شمال', 'PiP top left'], ['pipBR', 'صغير تحت يمين', 'PiP bottom right'], ['circle', 'دايرة', 'Circle']];
 function pipRect(l, Wd, Hd) {
-  const st = l.style; if (st === 'top') return [0, 0, Wd, Hd / 2]; if (st === 'bottom') return [0, Hd / 2, Wd, Hd / 2]; if (st === 'left') return [0, 0, Wd / 2, Hd]; if (st === 'right') return [Wd / 2, 0, Wd / 2, Hd];
+  const st = l.style;
+  if (st === 'free') { const m = mediaImg(l.src); const ar = m ? m[2] / m[1] : 1; const w = Wd * .5 * l.scale, h = w * ar; return [l.x * Wd - w / 2, l.y * Hd - h / 2, w, h]; } if (st === 'top') return [0, 0, Wd, Hd / 2]; if (st === 'bottom') return [0, Hd / 2, Wd, Hd / 2]; if (st === 'left') return [0, 0, Wd / 2, Hd]; if (st === 'right') return [Wd / 2, 0, Wd / 2, Hd];
   const w = Wd * .38 * l.scale, h = st === 'circle' ? w : w * 16 / 9 * .75; return [l.x * Wd - w / 2, l.y * Hd - h / 2, w, h];
 }
 function coverDraw(g, img, iw, ih, x, y, w, h) { const r = Math.max(w / iw, h / ih), dw = iw * r, dh = ih * r; g.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
 function mediaImg(id) { const s = W.src(id); if (!s) return null; if (s.kind === 'image') return s.img && [s.img, s.w, s.h]; const e = s.els[0]; if (!e || e.readyState < 2 || !e.videoWidth) return null; return [e, e.videoWidth, e.videoHeight]; }
+let KEYC = null;
+function keyed(m, l, w, h) { if (l.rmbg && W.seg) { const r0 = W.seg(m, l); if (r0) return r0; } if (!l.key) return null; const mx = 420, r = Math.min(1, mx / Math.max(w, h)); const cw = Math.max(2, Math.round(w * r)), ch = Math.max(2, Math.round(h * r)); if (!KEYC) KEYC = mk(cw, ch); if (KEYC.width !== cw || KEYC.height !== ch) { KEYC.width = cw; KEYC.height = ch; } const g = KEYC.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, cw, ch); coverDraw(g, m[0], m[1], m[2], 0, 0, cw, ch);
+  let d; try { d = g.getImageData(0, 0, cw, ch); } catch (e) { return KEYC; } const px = d.data, kc = (l.kc || '#00ff00').replace('#', ''), kr = parseInt(kc.slice(0, 2), 16), kg = parseInt(kc.slice(2, 4), 16), kb = parseInt(kc.slice(4, 6), 16); const tol = (l.kt ?? .35) * 255, soft = tol * .5;
+  for (let i = 0; i < px.length; i += 4) { const dr = px[i] - kr, dg = px[i + 1] - kg, db = px[i + 2] - kb; const dist = Math.sqrt(dr * dr + dg * dg + db * db) * .58; if (dist < tol) px[i + 3] = 0; else if (dist < tol + soft) { px[i + 3] = Math.round(255 * (dist - tol) / soft); if (kg > kr && kg > kb) px[i + 1] = Math.min(px[i + 1], (px[i] + px[i + 2]) / 2 + 20); } }
+  g.putImageData(d, 0, 0); return KEYC; }
 let NOISE = null; const noiseC = () => { if (NOISE) return NOISE; NOISE = mk(256, 256); const g = NOISE.getContext('2d'), d = g.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); return NOISE; };
 let TMP = null, SMALL = null;
 function tmpOf(cv) { if (!TMP || TMP.width !== cv.width || TMP.height !== cv.height) TMP = mk(cv.width, cv.height); const g = TMP.getContext('2d'); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(cv, 0, 0); return TMP; }
@@ -378,6 +384,19 @@ const FX = [
   ['vig', 'فينيت', 'Vignette', 'fx'], ['leak', 'تسريب ضوء', 'Light leak', 'fx'], ['strobe', 'ستروب', 'Strobe', 'fx'], ['blur', 'بلور', 'Blur', 'fx'], ['pixel', 'بكسل', 'Pixelate', 'fx'], ['mirror', 'مراية', 'Mirror', 'fx'], ['three', '3 شاشات', '3 screens', 'fx'], ['bw', 'أبيض وأسود', 'Black & white', 'fx'],
   ['push', 'زووم بطيء', 'Slow push', 'fx'], ['rainbow', 'قوس قزح', 'Rainbow', 'fx'], ['snow', 'تلج', 'Snow', 'fx'], ['confetti', 'كونفيتي', 'Confetti', 'fx'], ['sparkle', 'لمعة', 'Sparkles', 'fx'], ['bokeh', 'بوكيه', 'Bokeh', 'fx'], ['scan', 'شاشة قديمة', 'CRT', 'fx'], ['dream', 'حلم', 'Dreamy', 'fx'],
 ];
+['shake','pulse','beat'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = k === 'shake' ? 'shake' : 'zoom'; }); ['glitch','rgb','strobe'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'flash'; }); ['vhs','film','grain','scan'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'retro'; }); ['vig','leak','dream'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'light'; }); ['blur','pixel'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'blur'; }); ['mirror','three'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'distort'; }); ['bw','rainbow'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'color'; }); ['snow','confetti','sparkle','bokeh'].forEach(k => { const f = FX.find(x => x[0] === k); if (f) f[4] = 'parts'; }); FX.find(x => x[0] === 'push')[4] = 'zoom';
+FX.push(
+  ['zoomLens', 'زووم لينس', 'Zoom lens', 'fx', 'zoom'], ['zoomBlur', 'زووم بلور', 'Zoom blur', 'fx', 'zoom'], ['zoomShake', 'زووم واهتزاز', 'Zoom shake', 'fx', 'zoom'], ['zoomBounce', 'زووم نطّاط', 'Zoom bounce', 'fx', 'zoom'], ['dolly', 'دولي', 'Dolly in', 'fx', 'zoom'], ['zoomOutP', 'زووم أوت نبض', 'Zoom-out pulse', 'fx', 'zoom'],
+  ['retro', 'ريترو', 'Retro', 'fx', 'retro'], ['vhs2', 'VHS تراكينج', 'VHS tracking', 'fx', 'retro'], ['polaroid', 'بولارويد', 'Polaroid', 'fx', 'retro'], ['sepia', 'سيبيا', 'Sepia', 'fx', 'retro'], ['film8', 'فيلم 8 ملي', '8mm film', 'fx', 'retro'], ['lofi', 'لو-فاي', 'Lo-fi', 'fx', 'retro'], ['burn', 'حرق فيلم', 'Film burn', 'fx', 'retro'],
+  ['flicker', 'فليكر', 'Flicker', 'fx', 'flash'], ['flickB', 'فليكر أسود', 'Black flicker', 'fx', 'flash'], ['strobeC', 'ستروب ألوان', 'Colour strobe', 'fx', 'flash'], ['flashW', 'فلاش أبيض', 'White flash', 'fx', 'flash'], ['flashBeat', 'فلاش مع البيت', 'Beat flash', 'fx', 'flash'], ['lightF', 'لمبة بتترعش', 'Light flicker', 'fx', 'flash'],
+  ['leak2', 'تسريب وردي', 'Pink leak', 'fx', 'light'], ['leakSide', 'تسريب جانبي', 'Side leak', 'fx', 'light'], ['flare', 'فلير عدسة', 'Lens flare', 'fx', 'light'], ['prism', 'بريزم', 'Prism', 'fx', 'light'], ['glow', 'توهج', 'Glow', 'fx', 'light'], ['sunrays', 'أشعة', 'Sun rays', 'fx', 'light'],
+  ['motion', 'موشن بلور', 'Motion blur', 'fx', 'blur'], ['radial', 'بلور دايري', 'Radial blur', 'fx', 'blur'], ['tilt', 'تلت شيفت', 'Tilt-shift', 'fx', 'blur'], ['blurP', 'بلور نبض', 'Blur pulse', 'fx', 'blur'], ['focus', 'فوكس', 'Focus pull', 'fx', 'blur'],
+  ['wobble', 'تموّج', 'Wobble', 'fx', 'distort'], ['ripple', 'موج مية', 'Ripple', 'fx', 'distort'], ['kaleido', 'كاليدوسكوب', 'Kaleidoscope', 'fx', 'distort'], ['mirrorV', 'مراية فوق وتحت', 'Mirror vertical', 'fx', 'distort'], ['four', '4 شاشات', '4 screens', 'fx', 'distort'], ['slices', 'شرايح', 'Slices', 'fx', 'distort'],
+  ['invert', 'عكس الألوان', 'Invert', 'fx', 'color'], ['duo', 'لونين', 'Duotone', 'fx', 'color'], ['hue', 'ألوان متغيرة', 'Hue cycle', 'fx', 'color'], ['night', 'رؤية ليلية', 'Night vision', 'fx', 'color'], ['thermal', 'حراري', 'Thermal', 'fx', 'color'], ['bars', 'سينما (شرايط)', 'Cinema bars', 'fx', 'color'],
+  ['hearts', 'قلوب', 'Hearts', 'fx', 'parts'], ['stars', 'نجوم', 'Stars', 'fx', 'parts'], ['rain', 'مطر', 'Rain', 'fx', 'parts'], ['dust', 'غبار', 'Dust', 'fx', 'parts'], ['rec', 'كاميرا REC', 'REC camera', 'fx', 'parts'], ['count', 'عدّ تنازلي', 'Countdown', 'fx', 'parts'],
+  ['quake', 'زلزال', 'Earthquake', 'fx', 'shake'], ['hand', 'كاميرا في الإيد', 'Handheld', 'fx', 'shake']
+);
+const FXCAT = [['all', 'الكل', 'All'], ['zoom', 'زووم', 'Zoom'], ['retro', 'ريترو', 'Retro'], ['flash', 'فلاش وفليكر', 'Flash'], ['light', 'إضاءة', 'Light'], ['blur', 'بلور', 'Blur'], ['distort', 'تشويه', 'Distort'], ['color', 'ألوان', 'Colour'], ['parts', 'جزيئات', 'Particles'], ['shake', 'اهتزاز', 'Shake']];
 const FXO = {}; FX.forEach(f => FXO[f[0]] = f);
 function applyFx(g, cv, l, t, Wd, Hd) {
   const f = FXO[l.type]; if (!f) return; const lt = clamp(t - l.start, 0, l.dur), p = clamp(lt / Math.max(.05, l.dur), 0, 1), amt = l.amt ?? 1;
@@ -415,6 +434,52 @@ function applyFx(g, cv, l, t, Wd, Hd) {
     case 'rainbow': { g.globalCompositeOperation = 'overlay'; const gr = g.createLinearGradient(0, 0, Wd, Hd); for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, 'hsla(' + ((i * 60 + lt * 120) % 360) + ',100%,55%,' + .45 * amt + ')'); g.fillStyle = gr; g.fillRect(0, 0, Wd, Hd); break; }
     case 'snow': case 'confetti': case 'sparkle': case 'bokeh': particles(g, Wd, Hd, lt, ty === 'bokeh' ? 18 : ty === 'sparkle' ? 26 : 60, ty, amt); break;
     case 'scan': { g.globalAlpha = .28 * amt; g.fillStyle = '#000'; for (let y = 0; y < Hd; y += 3) g.fillRect(0, y, Wd, 1); g.globalAlpha = 1; g.globalCompositeOperation = 'screen'; g.fillStyle = 'rgba(0,255,120,' + .06 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'source-over'; vign(g, Wd, Hd, .7 * amt); break; }
+    case 'zoomLens': { const s = 1.15 + .1 * Math.sin(lt * 2) * amt; redraw(() => { g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-Wd / 2, -Hd / 2); }); g.save(); g.beginPath(); g.arc(Wd / 2, Hd / 2, Wd * .32, 0, 7); g.clip(); g.translate(Wd / 2, Hd / 2); g.scale(1.25, 1.25); g.translate(-Wd / 2, -Hd / 2); g.drawImage(src, 0, 0); g.restore(); g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = Wd * .006; g.beginPath(); g.arc(Wd / 2, Hd / 2, Wd * .32, 0, 7); g.stroke(); vign(g, Wd, Hd, .5); break; }
+    case 'zoomBlur': case 'radial': { const n = 6, k2 = ty === 'zoomBlur' ? .12 * amt * (.5 + .5 * Math.sin(lt * 3)) : .05 * amt; for (let i = 1; i <= n; i++) { const s = 1 + k2 * i / n; g.globalAlpha = .22; g.save(); g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-Wd / 2, -Hd / 2); g.drawImage(src, 0, 0); g.restore(); } break; }
+    case 'zoomShake': { const fr = Math.floor(lt * 30), s = 1.12 + .05 * Math.sin(lt * 9); redraw(() => { g.translate(Wd / 2 + (rnd(fr, 1) - .5) * Wd * .03 * amt, Hd / 2 + (rnd(fr, 2) - .5) * Wd * .03 * amt); g.scale(s, s); g.translate(-Wd / 2, -Hd / 2); }); break; }
+    case 'zoomBounce': { const ph = lt % .8 / .8, s = 1 + .12 * amt * Math.abs(Math.sin(ph * Math.PI)) * (1 - ph); redraw(() => { g.translate(Wd / 2, Hd / 2); g.scale(1 + .12 * amt * Math.exp(-ph * 4), 1 + .12 * amt * Math.exp(-ph * 4)); g.translate(-Wd / 2, -Hd / 2); }); break; }
+    case 'dolly': { const s = 1 + .35 * eo(p) * amt; redraw(() => { g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-Wd / 2, -Hd / 2); }); vign(g, Wd, Hd, .35); break; }
+    case 'zoomOutP': { const ph = lt % 1, s = 1.2 - .2 * eo(ph) * amt; redraw(() => { g.translate(Wd / 2, Hd / 2); g.scale(s, s); g.translate(-Wd / 2, -Hd / 2); }); break; }
+    case 'retro': { g.globalCompositeOperation = 'overlay'; g.fillStyle = 'rgba(255,140,60,' + .35 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'source-over'; g.globalAlpha = .15 * amt; g.fillStyle = '#000'; for (let y = 0; y < Hd; y += 4) g.fillRect(0, y, Wd, 1.5); g.globalAlpha = .18 * amt; g.drawImage(noiseC(), (lt * 997) % 128, 0, 128, 128, 0, 0, Wd, Hd); g.globalAlpha = 1; vign(g, Wd, Hd, .55 * amt); break; }
+    case 'vhs2': { const fr = Math.floor(lt * 20); rgbSplit(g, src, Wd, Hd, Wd * .008 * amt); for (let i = 0; i < 3; i++) { const y = ((rnd(fr, i) + lt * .3) % 1) * Hd, h = Hd * .015; g.drawImage(src, 0, y, Wd, h, (rnd(fr, i + 5) - .5) * Wd * .08, y, Wd, h); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, y + h, Wd, 1.5); } txt(g, '▶ PLAY  SP', Wd * .06, Hd * .05, Wd * .04, { font: 'Cairo' }, { w: 800, al: 'left', c: 'rgba(255,255,255,.85)' }); txt(g, '0:' + String(Math.floor(lt)).padStart(2, '0'), Wd * .94, Hd * .95, Wd * .04, { font: 'Cairo' }, { w: 800, al: 'right', c: 'rgba(255,255,255,.85)' }); break; }
+    case 'polaroid': { const m = Wd * .06; g.fillStyle = '#f6f3ea'; g.fillRect(0, 0, Wd, Hd); g.drawImage(src, Wd * .1, Hd * .08, Wd * .8, Wd * .8 * Hd / Wd * .78, m, m, Wd - 2 * m, Hd - m - Hd * .14); g.globalCompositeOperation = 'overlay'; g.fillStyle = 'rgba(255,200,120,.25)'; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'sepia': g.globalCompositeOperation = 'color'; g.fillStyle = 'rgba(112,66,20,' + .8 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'film8': { const fr = Math.floor(lt * 18); redraw(() => { g.translate((rnd(fr, 1) - .5) * Wd * .01, (rnd(fr, 2) - .5) * Hd * .008); }); g.globalCompositeOperation = 'color'; g.fillStyle = 'rgba(160,110,50,' + .4 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'source-over'; g.globalAlpha = .25; g.drawImage(noiseC(), (lt * 997) % 128, (lt * 331) % 128, 128, 128, 0, 0, Wd, Hd); g.globalAlpha = 1; vign(g, Wd, Hd, .8); g.fillStyle = 'rgba(255,255,255,' + rnd(fr, 9) * .08 + ')'; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'lofi': g.globalCompositeOperation = 'saturation'; g.fillStyle = 'rgba(128,128,128,' + .45 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(255,230,240,' + .14 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'burn': { const a = (.4 + .4 * Math.sin(lt * 5 + Math.sin(lt * 13))) * amt; g.globalCompositeOperation = 'screen'; const gr = g.createRadialGradient(Wd * (.1 + .8 * (.5 + .5 * Math.sin(lt * .7))), Hd * .2, 0, Wd / 2, Hd / 2, Hd * .8); gr.addColorStop(0, 'rgba(255,170,40,' + a + ')'); gr.addColorStop(.4, 'rgba(255,60,0,' + a * .6 + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'flicker': g.fillStyle = 'rgba(255,255,255,' + rnd(Math.floor(lt * 20), 4) * .25 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.fillStyle = 'rgba(0,0,0,' + rnd(Math.floor(lt * 20), 6) * .25 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'flickB': if (rnd(Math.floor(lt * 14), 3) < .25 * amt) { g.fillStyle = '#000'; g.fillRect(0, 0, Wd, Hd); } break;
+    case 'strobeC': if (Math.floor(lt * 8) % 2 === 0) { g.globalCompositeOperation = 'screen'; g.fillStyle = 'hsla(' + (Math.floor(lt * 4) * 70 % 360) + ',100%,55%,' + .5 * amt + ')'; g.fillRect(0, 0, Wd, Hd); } break;
+    case 'flashW': g.fillStyle = 'rgba(255,255,255,' + Math.pow(Math.max(0, 1 - (lt % 1.2) / .25), 2) * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'flashBeat': { const ph = lt % .5; g.fillStyle = 'rgba(255,255,255,' + Math.max(0, 1 - ph / .12) * .7 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'lightF': { const on = rnd(Math.floor(lt * 10), 2) > .3 || Math.sin(lt * 40) > .8; g.fillStyle = 'rgba(0,0,0,' + (on ? .05 : .55) * amt + ')'; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'leak2': case 'leakSide': { g.globalCompositeOperation = 'screen'; const x = ty === 'leakSide' ? Wd * (.5 + .5 * Math.sin(lt)) : Wd * .5 + Math.sin(lt * .6) * Wd * .4; const gr = g.createLinearGradient(x - Wd * .5, 0, x + Wd * .5, Hd); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.45, 'rgba(255,90,180,' + .5 * amt + ')'); gr.addColorStop(.55, 'rgba(90,160,255,' + .4 * amt + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'flare': { const x = Wd * (.25 + .5 * (.5 + .5 * Math.sin(lt * .8))), y = Hd * .25; g.globalCompositeOperation = 'screen'; for (let i = 0; i < 5; i++) { const k3 = i / 4, px2 = x + (Wd / 2 - x) * k3 * 2, py = y + (Hd / 2 - y) * k3 * 2, r = Wd * (.05 + .06 * ((i * 7) % 3)); const gr = g.createRadialGradient(px2, py, 0, px2, py, r); gr.addColorStop(0, 'rgba(255,230,180,' + .4 * amt + ')'); gr.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = gr; g.beginPath(); g.arc(px2, py, r, 0, 7); g.fill(); } break; }
+    case 'prism': { g.globalCompositeOperation = 'screen'; g.globalAlpha = .45 * amt; g.drawImage(src, Wd * .015, 0); g.globalCompositeOperation = 'overlay'; const gr = g.createLinearGradient(0, 0, Wd, 0); for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, 'hsla(' + (i * 60) + ',100%,60%,.5)'); g.fillStyle = gr; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'glow': g.globalCompositeOperation = 'screen'; g.globalAlpha = .55 * amt; blurInto(g, src, Wd, Hd, .2); break;
+    case 'sunrays': { g.globalCompositeOperation = 'screen'; g.save(); g.translate(Wd * .8, -Hd * .05); g.rotate(lt * .1); for (let i = 0; i < 9; i++) { g.rotate(Math.PI / 18); g.fillStyle = 'rgba(255,230,160,' + .08 * amt + ')'; g.beginPath(); g.moveTo(0, 0); g.lineTo(Hd * 1.5, -Wd * .04); g.lineTo(Hd * 1.5, Wd * .04); g.fill(); } g.restore(); break; }
+    case 'motion': for (let i = 1; i <= 5; i++) { g.globalAlpha = .2; g.drawImage(src, i * Wd * .012 * amt, 0); } break;
+    case 'tilt': { g.save(); g.beginPath(); g.rect(0, 0, Wd, Hd * .32); g.rect(0, Hd * .68, Wd, Hd * .32); g.clip(); blurInto(g, src, Wd, Hd, .3 * amt); g.restore(); g.globalCompositeOperation = 'saturation'; g.fillStyle = 'rgba(255,0,0,.12)'; g.fillRect(0, 0, Wd, Hd); break; }
+    case 'blurP': blurInto(g, src, Wd, Hd, .3 * amt * Math.pow(Math.abs(Math.sin(lt * 2)), 3)); break;
+    case 'focus': blurInto(g, src, Wd, Hd, .35 * amt * (1 - eo(clamp(p * 2, 0, 1)))); break;
+    case 'wobble': case 'ripple': { g.fillStyle = '#000'; g.fillRect(0, 0, Wd, Hd); const n = 40, h = Hd / n; for (let i = 0; i < n; i++) { const dx = Math.sin(i * (ty === 'ripple' ? .6 : .25) + lt * (ty === 'ripple' ? 6 : 3)) * Wd * .02 * amt; g.drawImage(src, 0, i * h, Wd, h + 1, dx, i * h, Wd, h + 1); } break; }
+    case 'kaleido': case 'four': { g.fillStyle = '#000'; g.fillRect(0, 0, Wd, Hd); for (let q = 0; q < 4; q++) { g.save(); const fx2 = q % 2, fy = q > 1; g.translate(fx2 ? Wd : 0, fy ? Hd : 0); if (ty === 'kaleido') g.scale(fx2 ? -1 : 1, fy ? -1 : 1); g.drawImage(src, Wd * .25, Hd * .25, Wd * .5, Hd * .5, ty === 'kaleido' ? 0 : (fx2 ? -Wd / 2 : 0), ty === 'kaleido' ? 0 : (fy ? -Hd / 2 : 0), Wd / 2, Hd / 2); g.restore(); } break; }
+    case 'mirrorV': g.save(); g.translate(0, Hd); g.scale(1, -1); g.drawImage(src, 0, 0, Wd, Hd / 2, 0, 0, Wd, Hd / 2); g.restore(); break;
+    case 'slices': { const n = 8, w = Wd / n; g.fillStyle = '#000'; g.fillRect(0, 0, Wd, Hd); for (let i = 0; i < n; i++) g.drawImage(src, i * w, 0, w, Hd, i * w, Math.sin(lt * 3 + i) * Hd * .03 * amt, w, Hd); break; }
+    case 'invert': g.globalCompositeOperation = 'difference'; g.fillStyle = 'rgba(255,255,255,' + amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'duo': g.globalCompositeOperation = 'saturation'; g.fillStyle = '#888'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgba(123,47,247,' + .7 * amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'screen'; g.fillStyle = 'rgba(0,229,200,' + .3 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'hue': g.globalCompositeOperation = 'hue'; g.fillStyle = 'hsla(' + (lt * 90 % 360) + ',100%,50%,' + .7 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break;
+    case 'night': g.globalCompositeOperation = 'saturation'; g.fillStyle = '#888'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgba(60,255,90,' + amt + ')'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'source-over'; g.globalAlpha = .2; g.drawImage(noiseC(), (lt * 997) % 128, 0, 128, 128, 0, 0, Wd, Hd); g.globalAlpha = 1; vign(g, Wd, Hd, .85); break;
+    case 'thermal': g.globalCompositeOperation = 'saturation'; g.fillStyle = '#888'; g.fillRect(0, 0, Wd, Hd); g.globalCompositeOperation = 'overlay'; { const gr = g.createLinearGradient(0, 0, Wd, Hd); gr.addColorStop(0, 'rgba(0,0,255,' + amt + ')'); gr.addColorStop(.5, 'rgba(255,0,120,' + amt + ')'); gr.addColorStop(1, 'rgba(255,220,0,' + amt + ')'); g.fillStyle = gr; } g.fillRect(0, 0, Wd, Hd); break;
+    case 'bars': { const h = Hd * .12 * amt; g.fillStyle = '#000'; g.fillRect(0, 0, Wd, h); g.fillRect(0, Hd - h, Wd, h); break; }
+    case 'hearts': case 'stars': case 'rain': case 'dust': { const n = ty === 'rain' ? 70 : 26; for (let i = 0; i < n; i++) { const sp = .4 + rnd(i, 1) * .6, x = rnd(i, 2) * Wd; if (ty === 'rain') { const y = ((rnd(i, 4) + lt * sp * 1.4) % 1) * Hd; g.strokeStyle = 'rgba(200,220,255,' + .45 * amt + ')'; g.lineWidth = Wd * .002; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Wd * .01, y + Hd * .04); g.stroke(); continue; }
+        const y = ty === 'hearts' ? (1 - (rnd(i, 4) + lt * sp * .25) % 1) * Hd : ty === 'dust' ? (rnd(i, 4) + Math.sin(lt * sp + i) * .05) * Hd : rnd(i, 4) * Hd; const sz = Wd * (ty === 'dust' ? .004 : .025 + rnd(i, 3) * .02);
+        g.globalAlpha = (ty === 'stars' ? Math.max(0, Math.sin(lt * 3 + i * 2)) : ty === 'dust' ? .5 : .8) * amt; g.save(); g.translate(x + Math.sin(lt * 2 + i) * Wd * .02, y);
+        if (ty === 'hearts') icon(g, 'heart', sz * 2, ['#FF3B5C', '#FF7AB6', '#fff'][i % 3]); else { g.fillStyle = '#fff'; g.beginPath(); if (ty === 'stars') for (let k3 = 0; k3 < 10; k3++) { const r = k3 % 2 ? sz * .4 : sz, a = k3 / 10 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } else g.arc(0, 0, sz, 0, 7); g.fill(); } g.restore(); g.globalAlpha = 1; } break; }
+    case 'rec': { const m = Wd * .06, L2 = Wd * .1; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = Wd * .006; [[m, m, 1, 1], [Wd - m, m, -1, 1], [m, Hd - m, 1, -1], [Wd - m, Hd - m, -1, -1]].forEach(([x, y, a, b2]) => { g.beginPath(); g.moveTo(x, y + b2 * L2); g.lineTo(x, y); g.lineTo(x + a * L2, y); g.stroke(); }); if (Math.floor(lt * 2) % 2 === 0) { g.fillStyle = '#ff2d2d'; g.beginPath(); g.arc(m * 1.9, m * 1.9, Wd * .018, 0, 7); g.fill(); } txt(g, 'REC', m * 2.4, m * 1.9, Wd * .04, { font: 'Cairo' }, { w: 800, al: 'left' }); txt(g, '00:00:' + String(Math.floor(lt)).padStart(2, '0'), Wd - m * 1.6, m * 1.9, Wd * .035, { font: 'Cairo' }, { w: 700, al: 'right' }); break; }
+    case 'count': { const n = 3 - Math.floor(lt); if (n < 1) break; const f2 = lt % 1; g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, Wd, Hd); g.strokeStyle = '#fff'; g.lineWidth = Wd * .01; g.beginPath(); g.arc(Wd / 2, Hd / 2, Wd * .22, -Math.PI / 2, -Math.PI / 2 + f2 * Math.PI * 2); g.stroke(); txt(g, String(n), Wd / 2, Hd / 2, Wd * .25 * (1.2 - f2 * .2), { font: 'Cairo' }, { w: 900 }); break; }
+    case 'quake': { const fr = Math.floor(lt * 40), d = Wd * .04 * amt; redraw(() => { g.translate((rnd(fr, 1) - .5) * d * 2, (rnd(fr, 2) - .5) * d * 2); g.translate(Wd / 2, Hd / 2); g.scale(1.1, 1.1); g.translate(-Wd / 2, -Hd / 2); }); break; }
+    case 'hand': { const x = (Math.sin(lt * 1.3) + Math.sin(lt * 2.1) * .5) * Wd * .012 * amt, y = (Math.sin(lt * 1.7) + Math.sin(lt * 2.9) * .4) * Hd * .008 * amt; redraw(() => { g.translate(Wd / 2 + x, Hd / 2 + y); g.rotate(Math.sin(lt * 1.1) * .008 * amt); g.scale(1.06, 1.06); g.translate(-Wd / 2, -Hd / 2); }); break; }
     case 'dream': { g.globalAlpha = .5 * amt; g.globalCompositeOperation = 'screen'; blurInto(g, src, Wd, Hd, .25); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(255,200,240,' + .08 * amt + ')'; g.fillRect(0, 0, Wd, Hd); break; }
   }
   g.restore();
@@ -427,10 +492,10 @@ function drawUnder(g, cv, list, t, rawBase) {
     if (l.kind === 'fx') applyFx(g, cv, l, t, Wd, Hd);
     else if (l.kind === 'img') { const im = imgOf(l.key); if (im) { g.save(); g.globalAlpha = inOut(l, t, .15, .15); coverDraw(g, im, im.naturalWidth, im.naturalHeight, 0, 0, Wd, Hd); g.restore(); } }
     else if (l.kind === 'pip') { const m = rawBase ? [rawBase, rawBase.width, rawBase.height] : mediaImg(l.src); const [x, y, w, h] = pipRect(l, Wd, Hd); const k = inOut(l, t, .35, .3);
-      g.save(); g.globalAlpha *= k; const split = ['top', 'bottom', 'left', 'right'].includes(l.style);
-      if (!split) { g.translate(x + w / 2, y + h / 2); g.scale(.7 + .3 * eo(k), .7 + .3 * eo(k)); g.translate(-(x + w / 2), -(y + h / 2)); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = w * .08; }
-      g.beginPath(); if (l.style === 'circle') g.arc(x + w / 2, y + h / 2, w / 2, 0, 7); else if (split) g.rect(x, y, w, h); else L.rr(g, x, y, w, h, w * (l.round ?? .08)); g.fillStyle = '#000'; g.fill(); g.shadowBlur = 0; g.clip();
-      if (m) coverDraw(g, m[0], m[1], m[2], x, y, w, h); g.restore();
+      g.save(); g.globalAlpha *= k * (l.op ?? 1); if (l.blend) g.globalCompositeOperation = l.blend; const split = ['top', 'bottom', 'left', 'right'].includes(l.style); const free = l.style === 'free'; if (free && l.rot) { g.translate(x + w / 2, y + h / 2); g.rotate(l.rot); g.translate(-(x + w / 2), -(y + h / 2)); }
+      if (!split && !free) { g.translate(x + w / 2, y + h / 2); g.scale(.7 + .3 * eo(k), .7 + .3 * eo(k)); g.translate(-(x + w / 2), -(y + h / 2)); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = w * .08; }
+      g.beginPath(); if (free) { L.rr(g, x, y, w, h, l.key ? 0 : w * (l.round || 0)); g.clip(); } else { if (l.style === 'circle') g.arc(x + w / 2, y + h / 2, w / 2, 0, 7); else if (split) g.rect(x, y, w, h); else L.rr(g, x, y, w, h, w * (l.round ?? .08)); g.fillStyle = '#000'; g.fill(); g.shadowBlur = 0; g.clip(); }
+      if (m) { if (l.key || l.rmbg) { const k = keyed(m, l, w, h); if (k) g.drawImage(k, x, y, w, h); else coverDraw(g, m[0], m[1], m[2], x, y, w, h); } else coverDraw(g, m[0], m[1], m[2], x, y, w, h); } g.restore();
       if (l.bw) { g.save(); g.globalAlpha *= k; g.strokeStyle = l.bc || '#fff'; g.lineWidth = Wd * .006 * l.bw; g.beginPath(); if (l.style === 'circle') g.arc(x + w / 2, y + h / 2, w / 2, 0, 7); else if (split) { if (l.style === 'top') { g.moveTo(0, Hd / 2); g.lineTo(Wd, Hd / 2); } else if (l.style === 'bottom') { g.moveTo(0, Hd / 2); g.lineTo(Wd, Hd / 2); } else { g.moveTo(Wd / 2, 0); g.lineTo(Wd / 2, Hd); } } else L.rr(g, x, y, w, h, w * (l.round ?? .08)); g.stroke(); g.restore(); } }
     else if (l.kind === 'ba') { const raw = rawBase ? null : currentClipImg(t); const lt = t - l.start; let pos = l.style === 'sweep' ? .5 + .45 * Math.sin(lt * 1.6) : l.pos ?? .5; pos = clamp(pos, 0, 1); const x = Wd * pos;
       g.save(); g.beginPath(); g.rect(0, 0, x, Hd); g.clip(); if (raw) coverDraw(g, raw[0], raw[1], raw[2], 0, 0, Wd, Hd); else if (rawBase) { g.filter = 'grayscale(1)'; g.drawImage(rawBase, 0, 0, Wd, Hd); g.filter = 'none'; } g.restore();
@@ -443,7 +508,7 @@ W.drawFx = () => {
   drawUnder(W.ctx, W.cv, list, t);
 };
 // gesture boxes for PiP (split / before-after are full screen and are picked from the timeline)
-L.RENDER.pip = (ctx, l, Wd, Hd, t, box) => { if (['top', 'bottom', 'left', 'right'].includes(l.style)) return; const [x, y, w, h] = pipRect(l, Wd, Hd); box.push({ id: l.id, cx: x + w / 2, cy: y + h / 2, w, h, rot: 0 }); };
+L.RENDER.pip = (ctx, l, Wd, Hd, t, box) => { if (['top', 'bottom', 'left', 'right'].includes(l.style)) return; const [x, y, w, h] = pipRect(l, Wd, Hd); box.push({ id: l.id, cx: x + w / 2, cy: y + h / 2, w, h, rot: l.style === 'free' ? l.rot || 0 : 0 }); };
 L.RENDER.fx = L.RENDER.ba = L.RENDER.img = () => {};
 const prevSync = L.syncMedia;
 L.syncMedia = act => { if (prevSync) prevSync(act); for (const l of S.layers) { if (l.kind !== 'pip') continue; const s = W.src(l.src); if (!s || s.kind !== 'video') continue; const e = s.els[0]; const on = S.t >= l.start && S.t < l.start + l.dur; const w = (l.in || 0) + (S.t - l.start); e.muted = true;
@@ -456,7 +521,7 @@ const KINDS = {
   num: { name: ['عداد أرقام', 'Counter'], list: NUMS, make: st => L.newLayer('num', { text: tr('عداد', 'Counter'), style: st || 'plain', a: 0, b: 1000, dec: 0, sep: 1, pre: '', suf: '+', cap: tr('متابع', 'followers'), size: .14, y: .42, c1: '#ffffff', c2: BK.c1, anim: { in: 'pop', out: 'fade', loop: 'none', inD: .4, outD: .3 } }) },
   stk: { name: ['ستيكر وإيموجي', 'Sticker / emoji'], list: EMOJI.slice(0, 24).map(e => [e, e, e]), make: st => L.newLayer('stk', { text: st || '🔥', size: .22, y: .45, shadow: 1, anim: { in: 'pop', out: 'fade', loop: 'float', inD: .45, outD: .3 } }) },
   soc: { name: ['سوشيال', 'Social'], list: SOC, make: st => L.newLayer('soc', { style: st || 'follow', text: '', size: .05, y: .72, c1: st === 'subscribe' ? '#E5303A' : st === 'like' ? '#FF3B5C' : BK.c1, tc: '#ffffff', handle: BK.handle, anim: { in: 'none', out: 'none', loop: 'none' } }) },
-  pip: { name: ['سبليت سكرين وصورة في صورة', 'Split screen / PiP'], list: PIPL, make: st => L.newLayer('pip', { text: tr('سبليت', 'Split'), style: st || 'top', src: null, in: 0, x: .74, y: .2, bw: 1, bc: '#ffffff', round: .08, anim: { in: 'none', out: 'none', loop: 'none' } }) },
+  pip: { name: ['أوفرلاي وسبليت وجرين سكرين', 'Overlay, split & green screen'], list: PIPL, make: st => L.newLayer('pip', { text: st === 'free' ? tr('أوفرلاي', 'Overlay') : tr('سبليت', 'Split'), style: st || 'top', src: null, in: 0, x: st === 'free' ? .5 : .74, y: st === 'free' ? .4 : .2, bw: st === 'free' ? 0 : 1, op: 1, bc: '#ffffff', round: .08, anim: { in: 'none', out: 'none', loop: 'none' } }) },
   ba: { name: ['قبل وبعد', 'Before / after'], list: [['sweep', 'متحرك', 'Moving'], ['fixed', 'ثابت', 'Still']], make: st => L.newLayer('ba', { text: tr('قبل وبعد', 'Before / after'), style: st || 'sweep', pos: .5, t1: tr('قبل', 'Before'), t2: tr('بعد', 'After'), anim: { in: 'none', out: 'none', loop: 'none' } }) },
   notif: { name: ['إشعار', 'Notification'], list: NOTI, make: st => L.newLayer('notif', { style: st || 'dark', app: 'Waty', title: tr('رسالة جديدة', 'New message'), text: tr('الفيديو بتاعك عمل مليون مشاهدة 🔥', 'Your video just hit 1M views 🔥'), icon: '💬', y: .1, c1: BK.c1, c2: BK.c1, anim: { in: 'none', out: 'none', loop: 'none' } }) },
   chat: { name: ['شات', 'Chat'], list: CHATS, make: st => { const l = L.newLayer('chat', { style: st || 'green', who: tr('صاحبي', 'Friend'), text: tr('إزيك؟\n> تمام الحمد لله\nشفت الفيديو الجديد؟\n> لسه، ابعتهولي!', 'Hey!\n> Hi 👋\nDid you see the new video?\n> Not yet, send it!'), y: .45, c1: BK.c1, anim: { in: 'none', out: 'none', loop: 'none' } }); l.dur = Math.max(4, Math.min(8, (S.dur || 6) - l.start)); return l; } },
@@ -490,7 +555,7 @@ function editKind(l) {
   if (l.kind === 'num') parts.push('<div class="row2">' + field('a', tr('من', 'From'), l.a) + field('b', tr('لحد', 'To'), l.b) + '</div>' + field('pre', tr('قبل الرقم', 'Prefix'), l.pre, '$') + field('suf', tr('بعد الرقم', 'Suffix'), l.suf, '+ / % / K') + field('cap', tr('كلمة تحت الرقم', 'Caption under it'), l.cap) + W.sl('dec', tr('أرقام عشرية', 'Decimals'), 0, 2, 1, l.dec || 0, v => v) + W.tog('sep', tr('فاصلة الآلاف', 'Thousands separator'), !!l.sep) + W.sl('size', tr('الحجم', 'Size'), .05, .3, .005, l.size, v => Math.round(v * 1000)) + L.colorIn('c1', tr('لون الرقم', 'Number color'), l.c1) + L.colorIn('c2', tr('اللون التاني', 'Accent color'), l.c2));
   if (l.kind === 'stk') parts.push('<div class="emogrid">' + EMOJI.map(e => '<button data-emo="' + e + '">' + e + '</button>').join('') + '</div>' + field('text', tr('أو اكتب/الصق إيموجي', 'Or type / paste an emoji'), l.text) + W.sl('size', tr('الحجم', 'Size'), .06, .5, .01, l.size, v => Math.round(v * 100)) + W.tog('shadow', tr('ظل', 'Shadow'), !!l.shadow));
   if (l.kind === 'soc') parts.push(field('handle', tr('اسم الحساب', 'Handle'), l.handle, '@name') + field('text', l.style === 'follow' || l.style === 'subscribe' ? tr('كلمة الزرار', 'Button text') : tr('رقم تحت الأيقونة', 'Count under the icon'), l.text, l.style === 'like' ? '12K' : '') + field('t2', tr('الكلمة بعد الضغط', 'Text after the tap'), l.t2) + W.sl('size', tr('الحجم', 'Size'), .03, .1, .002, l.size, v => Math.round(v * 1000)) + L.colorIn('c1', tr('لون الزرار', 'Button color'), l.c1));
-  if (l.kind === 'pip') parts.push('<button class="btn ghost" data-x="pick">' + (l.src ? tr('غيّر الفيديو أو الصورة', 'Change video / photo') : tr('اختار فيديو أو صورة', 'Pick a video / photo')) + '</button>' + W.sl('scale', tr('الحجم (للصغير)', 'Size (PiP)'), .4, 2, .01, l.scale, v => Math.round(v * 100) + '%') + W.sl('bw', tr('الإطار', 'Border'), 0, 3, .1, l.bw || 0, v => (+v).toFixed(1)) + L.colorIn('bc', tr('لون الإطار', 'Border color'), l.bc) + W.sl('round', tr('الحواف', 'Corners'), 0, .5, .01, l.round ?? .08, v => Math.round(v * 100)) + W.sl('in', tr('يبدأ من الثانية', 'Starts at second'), 0, Math.max(1, ((W.src(l.src) || {}).dur || 10)), .1, l.in || 0, v => (+v).toFixed(1)));
+  if (l.kind === 'pip') parts.push((l.style === 'free' ? W.sl('op', tr('الشفافية', 'Opacity'), .05, 1, .01, l.op ?? 1, W.pct) + W.chips('blend', [['', tr('عادي', 'Normal')], ['screen', 'Screen'], ['multiply', 'Multiply'], ['overlay', 'Overlay'], ['lighter', tr('إضاءة', 'Add')]], l.blend || '') + W.tog('rmbg', tr('✨ شيل الخلفية أوتوماتيك (ذكاء اصطناعي)', '✨ Auto remove background (AI)'), !!l.rmbg) + W.tog('key', tr('جرين سكرين (شيل لون الخلفية)', 'Green screen (remove a colour)'), !!l.key) + L.colorIn('kc', tr('اللون اللي يتشال', 'Colour to remove'), l.kc || '#00ff00') + W.sl('kt', tr('قوة الإزالة', 'Removal strength'), .05, .8, .01, l.kt ?? .35, W.pct) + '<p class="note">' + tr('حرّك وكبّر ولفّ الأوفرلاي بصباعك على الفيديو.', 'Move, resize and rotate the overlay with your fingers on the video.') + '</p>' : '') + '<button class="btn ghost" data-x="pick">' + (l.src ? tr('غيّر الفيديو أو الصورة', 'Change video / photo') : tr('اختار فيديو أو صورة', 'Pick a video / photo')) + '</button>' + W.sl('scale', tr('الحجم (للصغير)', 'Size (PiP)'), .4, 2, .01, l.scale, v => Math.round(v * 100) + '%') + W.sl('bw', tr('الإطار', 'Border'), 0, 3, .1, l.bw || 0, v => (+v).toFixed(1)) + L.colorIn('bc', tr('لون الإطار', 'Border color'), l.bc) + W.sl('round', tr('الحواف', 'Corners'), 0, .5, .01, l.round ?? .08, v => Math.round(v * 100)) + W.sl('in', tr('يبدأ من الثانية', 'Starts at second'), 0, Math.max(1, ((W.src(l.src) || {}).dur || 10)), .1, l.in || 0, v => (+v).toFixed(1)));
   if (l.kind === 'ba') parts.push(field('t1', tr('كلمة قبل', '"Before" label'), l.t1) + field('t2', tr('كلمة بعد', '"After" label'), l.t2) + W.sl('pos', tr('مكان الخط (للثابت)', 'Line position (still)'), 0, 1, .01, l.pos ?? .5, W.pct) + '<p class="note">' + tr('«قبل» بيعرض الكليب من غير ألوان ولا فلاتر، و«بعد» بالتعديلات بتاعتك.', '"Before" shows the clip without colour edits, "After" with them.') + '</p>');
   if (l.kind === 'notif') parts.push(field('app', tr('اسم التطبيق', 'App name'), l.app) + field('title', tr('العنوان', 'Title'), l.title) + field('text', tr('الرسالة', 'Message'), l.text) + field('icon', tr('الأيقونة (إيموجي)', 'Icon (emoji)'), l.icon) + field('when', tr('الوقت', 'Time'), l.when, tr('دلوقتي', 'now')) + L.colorIn('c2', tr('لون الأيقونة', 'Icon color'), l.c2) + L.colorIn('c1', tr('لون البراند', 'Brand color'), l.c1));
   if (l.kind === 'chat') parts.push(field('who', tr('اسم الشخص', 'Contact name'), l.who) + area('text', tr('الرسايل (كل سطر رسالة، وابدأ رسايلك إنت بـ >)', 'Messages (one per line, start yours with >)'), l.text) + L.colorIn('c1', tr('لون الصورة', 'Avatar color'), l.c1));
@@ -500,7 +565,8 @@ function editKind(l) {
     b.addEventListener('click', e => { const em = e.target.closest('[data-emo]'); if (em) { l.text = em.dataset.emo; const i = b.querySelector('[data-f=text]'); if (i) i.value = l.text; W.need(); W.renderTL(); } });
     L.onColors(b, (n, v) => { l[n] = v; W.need(); });
     W.wire(b, async (t, n, v) => {
-      if (t === 'range') { l[n] = v; rangeOut(b, n, n === 'scale' ? Math.round(v * 100) + '%' : n === 'pos' ? Math.round(v * 100) + '%' : n === 'inD' ? (+v).toFixed(1) + 's' : n === 'bw' || n === 'in' ? (+v).toFixed(1) : n === 'n' || n === 'dec' ? v : Math.round(v * 1000)); }
+      if (t === 'range') { l[n] = v; rangeOut(b, n, n === 'scale' || n === 'op' || n === 'kt' ? Math.round(v * 100) + '%' : n === 'pos' ? Math.round(v * 100) + '%' : n === 'inD' ? (+v).toFixed(1) + 's' : n === 'bw' || n === 'in' ? (+v).toFixed(1) : n === 'n' || n === 'dec' ? v : Math.round(v * 1000)); }
+      if (t === 'chip' && n === 'blend') { l.blend = v || ''; W.need(); return; }
       if (t === 'tog') { if (n === 'rtl') l.dir = v ? 'rtl' : 'ltr'; else l[n] = v ? 1 : 0; }
       if (t === 'btn') { if (n === 'style') return presetSheet(l.kind, st => { l.style = st; if (l.kind === 'stk') l.text = st; W.need(); editKind(l); }, l.style); if (n === 'whole') { l.start = 0; l.dur = Math.max(1, S.dur); W.renderTL(); } if (n === 'brand') return brandKit(); if (n === 'pick') { const fs = await W.pick('#fBr'); if (fs[0]) { const s = await W.addSource(fs[0], 'pip'); if (s) l.src = s.id; } } }
       W.need();
@@ -511,10 +577,15 @@ Object.keys(KINDS).forEach(k => { L.EDIT[k] = editKind; L.STYLE[k] = editKind; }
 
 /* ---------- effects (intro / outro / CapCut-like) ---------- */
 function fxSheet(onPick, cur, cat0) {
-  let cat = cat0 || (cur ? (FXO[cur] || [])[3] : 'fx') || 'fx'; const base = baseFrame();
-  const body = () => W.chips('cat', [['in', tr('إنترو (بداية)', 'Intro')], ['out', tr('أوترو (نهاية)', 'Outro')], ['fx', tr('إيفكتات', 'Effects')]], cat) + '<div style="height:8px"></div>' + tilesHTML('fxp', FX.filter(f => f[3] === cat), cur);
-  const fill = b => fillTiles(b, id => { const f = FXO[id]; const l = { kind: 'fx', type: id, start: 0, dur: 1, amt: 1, row: 0 }; return tileFromLayer(base, l, f[3] === 'in' ? .25 : f[3] === 'out' ? .7 : .37); });
-  W.openSheet(tr('إيفكتات', 'Effects'), body(), b => { fill(b); W.wire(b, (t, n, v) => { if (t === 'chip' && n === 'cat') { cat = v; b.innerHTML = body(); fill(b); return; } if (t === 'chip' && n === 'fxp') onPick(v); }); });
+  let cat = cat0 || (cur ? (FXO[cur] || [])[3] : 'fx') || 'fx', sub = 'all'; const base = baseFrame();
+  const list = () => FX.filter(f => f[3] === cat && (cat !== 'fx' || sub === 'all' || f[4] === sub));
+  const body = () => W.chips('cat', [['in', tr('إنترو (بداية)', 'Intro')], ['out', tr('أوترو (نهاية)', 'Outro')], ['fx', tr('إيفكتات', 'Effects') + ' (' + FX.filter(f => f[3] === 'fx').length + ')']], cat) + (cat === 'fx' ? '<div style="height:6px"></div>' + W.chips('sub', FXCAT.map(x => [x[0], en() ? x[2] : x[1]]), sub) : '') + '<div style="height:8px"></div><div class="chips tgrid" data-n="fxp">' + list().map(f => '<button class="chip tcell fxt' + (f[0] === cur ? ' on' : '') + '" data-v="' + f[0] + '"><canvas class="ti" width="' + Math.round(base.width / 2) + '" height="' + Math.round(base.height / 2) + '"></canvas><span>' + (en() ? f[2] : f[1]) + '</span></button>').join('') + '</div>';
+  let run = 0;
+  const anim = b => { const my = ++run; const cells = [...b.querySelectorAll('.fxt')]; const vis = new Set(); const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? vis.add(e.target) : vis.delete(e.target)), { root: b.closest('#sheet') || null }); cells.forEach(c => io.observe(c)); const t0 = performance.now(); let last = 0;
+    const loop = now => { if (my !== run || !b.isConnected || !document.querySelector('#sheet.on')) { io.disconnect(); return; } requestAnimationFrame(loop); if (now - last < 66) return; last = now; const T = ((now - t0) / 1000) % 2.4;
+      for (const c of vis) { const cvs = c.querySelector('canvas'), g = cvs.getContext('2d'), f = FXO[c.dataset.v]; g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(base, 0, 0, cvs.width, cvs.height); const l = { kind: 'fx', type: f[0], start: 0, dur: f[3] === 'fx' ? 2.4 : 1.2, amt: 1, row: 0 }; const t = f[3] === 'fx' ? T : Math.min(1.2, T % 1.6); try { applyFx(g, cvs, l, t, cvs.width, cvs.height); } catch (e) {} } };
+    requestAnimationFrame(loop); };
+  W.openSheet(tr('إيفكتات', 'Effects'), body(), b => { anim(b); W.setShClose(() => { run++; }); W.wire(b, (t, n, v) => { if (t === 'chip' && (n === 'cat' || n === 'sub')) { if (n === 'cat') { cat = v; sub = 'all'; } else sub = v; b.innerHTML = body(); anim(b); return; } if (t === 'chip' && n === 'fxp') { run++; onPick(v); } }); });
 }
 function addFx(type) {
   const f = FXO[type]; const l = L.newLayer('fx', { type, text: (en() ? f[2] : f[1]), amt: 1, anim: { in: 'none', out: 'none', loop: 'none' } });
@@ -638,7 +709,7 @@ W.panel = async (name, it) => {
       W.openSheet(tr('سبيد رامب', 'Speed ramp'), (c.ramp ? '<button class="btn ghost" data-x="off">' + tr('شيل الرامب ورجّع سرعة عادية', 'Remove the ramp (normal speed)') + '</button><div style="height:8px"></div>' : '') + tilesHTML('rp', list) + W.tog('mute', tr('اكتم صوت الكليب أثناء الرامب', 'Mute the clip during the ramp'), false) + '<p class="note">' + tr('الخط الأصفر هو السرعة: فوق الخط المتقطع أسرع، وتحته أبطأ.', 'The yellow line is the speed: above the dashed line is faster, below is slower.') + '</p>', b => {
         b.querySelectorAll('.ti').forEach(x => { x.style.aspectRatio = '5/3'; });
         W.wire(b, (t, n, v) => { if (t === 'tog') { mute = v; return; } if (t === 'btn' && n === 'off') { W.edit(() => unRamp(c)); W.closeSheet(); return; }
-          if (t === 'chip' && n === 'rp') { const r = RAMPS.find(x => x[0] === v); W.edit(() => { if (c.ramp) unRamp(c); const cc = S.clips.find(x => x.id === c.id) || c; applyRamp(cc, r[3], mute); }); W.closeSheet(); W.seek((S.clips.find(x => x.id === c.id) || {}).s || 0); W.play(); } });
+          if (t === 'chip' && n === 'rp') { const r = RAMPS.find(x => x[0] === v); let first = null; W.edit(() => { const cc = c.ramp ? unRamp(c) : c; if (S.clips.indexOf(cc) < 0) return; applyRamp(cc, r[3], mute); first = cc; }); W.closeSheet(); if (first) { S.sel = { k: 'clip', id: first.id }; W.renderAll(); W.seek(first.s); W.play(); } } });
       }); return; }
     case 'trimx': { const c = sel; if (!c) return; const s = W.src(c.src); if (!s) return; const max = s.kind === 'image' ? 600 : s.dur; W.hist();
       const f2 = v => (+v).toFixed(2) + 's';
@@ -681,6 +752,7 @@ const css = document.createElement('style');
 css.textContent = '.sfxlist{display:flex;flex-direction:column;gap:6px}.sfxrow{display:flex;align-items:center;gap:8px}.sfxrow span{flex:1;font-weight:700}.sfxrow .chip{flex:none;min-width:44px}' +
   '.emogrid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:8px}.emogrid button{font-size:24px;background:none;border:0;padding:4px;border-radius:8px}.emogrid button:active{background:var(--sf2)}' +
   '.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bklogo{background:repeating-conic-gradient(#ffffff22 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:12px;padding:10px;margin-bottom:8px;text-align:center}.bklogo img{max-height:90px;max-width:100%}' +
+  '.fxt canvas{width:100%;height:auto;max-height:150px;object-fit:cover;border-radius:9px;display:block;background:#000}.clip.rs{border-radius:0!important;margin:0!important}.clip.rs:not(.rf) .lab{display:none}.clip.rs:not(.rf) .hd.l,.clip.rs:not(.rl) .hd.r{display:none}.clip.rf{border-top-left-radius:8px!important;border-bottom-left-radius:8px!important}.clip.rl{border-top-right-radius:8px!important;border-bottom-right-radius:8px!important}.clip.rs::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,197,49,.18),rgba(255,197,49,0));pointer-events:none}' +
   '.typemir{position:fixed;left:50%;transform:translateX(-50%);z-index:90;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;background:#000}.typemir.on{display:block}.nudge{display:flex;gap:6px;margin:-2px 0 10px}.nudge button{flex:1;border:0;border-radius:10px;padding:8px 0;background:var(--sf2);color:var(--tx);font-weight:800;direction:ltr}.hd{width:26px!important}.hd.l{left:-15px!important}.hd.r{right:-15px!important}' +
   '.covpv{border-radius:12px;overflow:hidden;margin:6px auto 10px;max-width:180px;background:#000}.covpv img{display:block;width:100%}.inp+.lbl,.inp+label{margin-top:8px}';
 document.head.appendChild(css);
@@ -769,4 +841,151 @@ Object.assign(W.EN, {
   T.none.splice(T.none.findIndex(x => x[0] === 'ltext') + 1, 0, ['tgal', 'معرض النصوص', 'spark', 'a']); W.renderTools();
   Object.assign(W.EN, { 'معرض النصوص': 'Text gallery' });
   const css = document.createElement('style'); css.textContent = '.tgal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tg{padding:0;border:0;border-radius:12px;overflow:hidden;background:#1a1530}.tg canvas{width:100%;display:block}'; document.head.appendChild(css);
+})();
+
+/* ---------- 100 two-line badge text presets (animated) ---------- */
+(() => {
+  const W = window.WATY; if (!W || !W.L) return; const L = W.L, tr = (a, e) => W.LANG === 'en' ? e : a;
+  const PAIRS = [['GOOD', 'VIBES'], ['BREAKING', 'NEWS'], ['SUBSCRIBE', 'NOW'], ['عرض', 'خاص'], ['NEW', 'VIDEO'], ['تابعني', 'دلوقتي'], ['BIG', 'SALE'], ['خصم', '50%'], ['LIVE', 'NOW'], ['الحلقة', 'الجاية'], ['TOP', '10'], ['اعرف', 'السر'], ['DON\'T', 'MISS'], ['جديد', 'حصري'], ['STAY', 'TUNED'], ['ملخص', 'سريع'], ['WOW', 'MOMENT'], ['شوف', 'للآخر'], ['HOT', 'DEAL'], ['THE', 'END']];
+  const PAL = [['#FFC531', '#111111', '#FFFFFF'], ['#FF3B5C', '#FFFFFF', '#111111'], ['#2EE59D', '#0B1A12', '#FFFFFF'], ['#38D7FF', '#00121F', '#FFFFFF'], ['#7B2FF7', '#FFFFFF', '#FFC531'], ['#FFFFFF', '#111111', '#FF3B5C'], ['#FF8A00', '#FFFFFF', '#1A0B00'], ['#FF5FD2', '#FFFFFF', '#25001C'], ['#111111', '#FFFFFF', '#FFC531'], ['#E8FF3B', '#111111', '#7B2FF7']];
+  const LAY = ['pill', 'stack', 'script', 'outline', 'ribbon', 'marker', 'sticker', 'tape', 'split', 'neon'];
+  const F1 = ['Changa', 'Cairo', 'Aref Ruqaa', 'Reem Kufi', 'Changa', 'Marhey', 'Lalezar', 'Cairo', 'Rakkas', 'Reem Kufi'], F2 = ['Lalezar', 'Lalezar', 'Lalezar', 'Rakkas', 'Lalezar', 'Lalezar', 'Lalezar', 'Changa', 'Lalezar', 'Lalezar'];
+  const AR = /[؀-ۿ]/;
+  const rr = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const eb = q => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(q - 1, 3) + c1 * Math.pow(q - 1, 2); };
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  function drawBadge(g, l, Wd, Hd, t, box) {
+    const B = l.badge, lay = LAY[B.lay], [A, Bc, Cc] = PAL[B.pal]; const raw = (l.text || '').split('\n'); let a1 = raw[0] || '', a2 = raw[1];
+    if (a2 == null) { const w = a1.split(' '); a2 = w.slice(1).join(' '); a1 = w[0] || ''; if (!a2) { a2 = a1; a1 = ''; } }
+    const fs = l.size * Wd * (l.scale || 1), lt = t - l.start, left = l.dur - lt; const ed = W.S && W.S.sel && W.S.sel.id === l.id && !W.S.playing;
+    const qin = ed ? 1 : cl(lt / .55, 0, 1), qout = ed ? 1 : cl(left / .3, 0, 1); if (qout <= 0) return;
+    const cx = l.x * Wd, cy = l.y * Hd; g.save(); g.translate(cx, cy); g.rotate(l.rot || 0); g.globalAlpha *= (l.op ?? 1) * qout;
+    const s1 = fs * .5, s2 = fs; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const f1 = '800 ' + s1 + 'px "' + F1[B.lay] + '",Cairo,sans-serif', f2 = '900 ' + s2 + 'px "' + F2[B.lay] + '",Cairo,sans-serif';
+    g.font = f1; const w1 = a1 ? g.measureText(a1).width : 0; g.font = f2; const w2 = g.measureText(a2).width;
+    const y1 = -s2 * .62, y2 = s2 * .18; const q1 = cl(qin * 1.6, 0, 1), q2 = cl(qin * 1.6 - .45, 0, 1); const wig = Math.sin(lt * 3) * .02;
+    const line = (txt, f, y, q, draw) => { if (!txt || q <= 0) return; g.save(); g.translate(0, y); const k = eb(q); g.scale(k, k); g.rotate(wig * (y < 0 ? -1 : 1)); g.font = f; g.direction = AR.test(txt) ? 'rtl' : 'ltr'; draw(); g.restore(); };
+    const pad = s2 * .25;
+    const T1 = (bg, fg, rot) => line(a1, f1, y1, q1, () => { if (rot) g.rotate(rot); if (bg) { g.fillStyle = bg; rr(g, -w1 / 2 - pad, -s1 * .62, w1 + pad * 2, s1 * 1.24, s1 * .3); g.fill(); } g.fillStyle = fg; g.fillText(a1, 0, 0); });
+    const T2 = (fn) => line(a2, f2, y2, q2, fn);
+    switch (lay) {
+      case 'pill': T1(A, Bc); T2(() => { g.lineWidth = s2 * .14; g.strokeStyle = Bc === '#FFFFFF' ? '#111' : Bc; g.lineJoin = 'round'; g.strokeText(a2, 0, 0); g.fillStyle = Cc === '#111111' ? A : Cc; g.fillText(a2, 0, 0); }); break;
+      case 'stack': T1(Bc, A, -.04); T2(() => { g.rotate(.03); g.fillStyle = A; rr(g, -w2 / 2 - pad, -s2 * .58, w2 + pad * 2, s2 * 1.12, s2 * .12); g.fill(); g.fillStyle = Bc; g.fillText(a2, 0, 0); }); break;
+      case 'script': T1(null, A); T2(() => { g.fillStyle = Bc === '#FFFFFF' ? '#FFFFFF' : Cc; g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowOffsetY = s2 * .07; g.fillText(a2, 0, 0); }); break;
+      case 'outline': T1(A, Bc); T2(() => { g.lineWidth = s2 * .06; g.strokeStyle = A; g.strokeText(a2, 0, 0); g.globalAlpha *= .9; g.lineWidth = s2 * .02; g.strokeStyle = '#fff'; g.strokeText(a2, s2 * .04, s2 * .04); }); break;
+      case 'ribbon': T1(null, A); T2(() => { const w = w2 + pad * 3, h = s2 * 1.1; g.fillStyle = A; g.beginPath(); g.moveTo(-w / 2 - h * .35, -h / 2); g.lineTo(w / 2 + h * .35, -h / 2); g.lineTo(w / 2, 0); g.lineTo(w / 2 + h * .35, h / 2); g.lineTo(-w / 2 - h * .35, h / 2); g.lineTo(-w / 2, 0); g.closePath(); g.fill(); g.fillStyle = Bc; g.fillText(a2, 0, 0); }); break;
+      case 'marker': T1(null, Cc === '#111111' ? '#fff' : Cc); T2(() => { const q = cl(qin * 1.6 - .7, 0, 1); g.fillStyle = A; g.globalAlpha *= .9; g.fillRect(-w2 / 2 - pad * .5, -s2 * .05, (w2 + pad) * q, s2 * .5); g.globalAlpha = 1 * qout; g.lineWidth = s2 * .1; g.strokeStyle = '#111'; g.lineJoin = 'round'; g.strokeText(a2, 0, 0); g.fillStyle = '#fff'; g.fillText(a2, 0, 0); }); break;
+      case 'sticker': T1(Bc, A, .05); T2(() => { g.rotate(-.04); g.lineJoin = 'round'; g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowOffsetY = s2 * .08; g.lineWidth = s2 * .32; g.strokeStyle = '#fff'; g.strokeText(a2, 0, 0); g.shadowColor = 'transparent'; g.lineWidth = s2 * .12; g.strokeStyle = Bc === '#FFFFFF' ? '#111' : Bc; g.strokeText(a2, 0, 0); g.fillStyle = A; g.fillText(a2, 0, 0); }); break;
+      case 'tape': T1(null, A, -.03); T2(() => { g.rotate(-.05); g.fillStyle = A; g.globalAlpha *= .92; g.fillRect(-w2 / 2 - pad * 1.5, -s2 * .55, w2 + pad * 3, s2 * 1.1); g.globalAlpha = qout; g.fillStyle = Bc; g.fillText(a2, 0, 0); }); break;
+      case 'split': T1(null, Cc); T2(() => { g.lineWidth = s2 * .16; g.lineJoin = 'round'; g.strokeStyle = '#111'; g.strokeText(a2, 0, 0); g.save(); g.beginPath(); g.rect(-w2, -s2, w2 * 2, s2 * .95); g.clip(); g.fillStyle = A; g.fillText(a2, 0, 0); g.restore(); g.save(); g.beginPath(); g.rect(-w2, -s2 * .05, w2 * 2, s2); g.clip(); g.fillStyle = Bc === '#111111' ? '#fff' : Bc; g.fillText(a2, 0, 0); g.restore(); }); break;
+      case 'neon': T1(null, '#fff'); T2(() => { const fl = .8 + .2 * Math.sin(lt * 17) * Math.sin(lt * 5); g.shadowColor = A; g.shadowBlur = s2 * .5; g.strokeStyle = A; g.lineWidth = s2 * .05; rr(g, -w2 / 2 - pad * 1.4, -s2 * .66, w2 + pad * 2.8, s2 * 1.32, s2 * .3); g.stroke(); g.globalAlpha *= fl; g.fillStyle = A; g.fillText(a2, 0, 0); g.shadowBlur = 0; g.fillStyle = '#fff'; g.globalAlpha *= .6; g.fillText(a2, 0, 0); }); break;
+    }
+    g.restore(); if (box) box.push({ id: l.id, cx, cy, w: Math.max(w1, w2) + pad * 3, h: s2 * 2.1, rot: l.rot || 0 });
+  }
+  const aps = L.applyStyle; L.applyStyle = (l, id) => { if (l) delete l.badge; return aps(l, id); };
+  const base = L.RENDER.text; L.RENDER.text = (g, l, Wd, Hd, t, box) => l.badge ? drawBadge(g, l, Wd, Hd, t, box) : base(g, l, Wd, Hd, t, box);
+  const P = []; for (let i = 0; i < 100; i++) { const lay = i % 10, pal = (Math.floor(i / 10) + lay * 3) % 10, pr = PAIRS[(i * 7 + Math.floor(i / 10)) % PAIRS.length]; P.push({ lay, pal, text: pr[0] + '\n' + pr[1] }); }
+  W.badgePresets = P;
+  function sheet() { [...new Set(F1.concat(F2))].forEach(f => { try { W.ensureFont && W.ensureFont(f); } catch (e) {} });
+    W.openSheet(tr('بادجات نص (100)', 'Text badges (100)'), '<p class="note" style="margin-top:0">' + tr('دوس على أي شكل، وبعدين غيّر الكلام (سطر أول ⏎ سطر تاني).', 'Tap one, then edit the words (line 1 ⏎ line 2).') + '</p><div class="tgal">' + P.map((p, i) => '<button class="tg bdg" data-i="' + i + '"><canvas width="200" height="120"></canvas></button>').join('') + '</div>', b => {
+      const cells = [...b.querySelectorAll('.bdg')]; const LS = P.map(p => ({ id: 'pv', kind: 'text', badge: { lay: p.lay, pal: p.pal }, text: p.text, x: .5, y: .5, size: .19, scale: 1, start: 0, dur: 2.6, rot: 0 }));
+      const vis = new Set(); const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? vis.add(e.target) : vis.delete(e.target))); cells.forEach(c => io.observe(c)); let run = true; const t0 = performance.now(); let last = 0;
+      const loop = now => { if (!run || !b.isConnected || !document.querySelector('#sheet.on')) { io.disconnect(); return; } requestAnimationFrame(loop); if (now - last < 50) return; last = now; const t = ((now - t0) / 1000) % 2.9;
+        for (const c of vis) { const i = +c.dataset.i, g = c.firstChild.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; const gr = g.createLinearGradient(0, 0, 200, 120); gr.addColorStop(0, '#3a2d63'); gr.addColorStop(1, '#14202e'); g.fillStyle = gr; g.fillRect(0, 0, 200, 120); try { drawBadge(g, LS[i], 200, 120, Math.min(t, 2.55), null); } catch (e) {} } };
+      requestAnimationFrame(loop); W.setShClose(() => { run = false; });
+      b.addEventListener('click', e => { const x = e.target.closest('.bdg'); if (!x) return; run = false; const p = P[+x.dataset.i]; const l = L.newLayer('text', { text: p.text }); l.badge = { lay: p.lay, pal: p.pal }; l.size = .11; l.dur = Math.max(l.dur || 3, 3); l.row = L.pickRow(l.start, l.start + l.dur); L.addLayer(l); W.panel('ledit'); });
+    }); }
+  const prev = W.panel; W.panel = async (name, it) => name === 'badges' ? sheet() : prev(name, it);
+  const T = W.TOOLS; T.none.splice(T.none.findIndex(x => x[0] === 'tgal') + 1, 0, ['badges', 'بادجات نص', 'spark', 'a']); W.renderTools();
+  Object.assign(W.EN, { 'بادجات نص': 'Text badges' });
+})();
+
+/* ---------- video stabilizer (3 levels): global-motion estimation + smoothing ---------- */
+(() => {
+  const W = window.WATY; if (!W || !W.more) return; const S = W.S, tr = (a, e) => W.LANG === 'en' ? e : a;
+  const GW = 96, GH = 54;
+  async function analyze(c, lvl, prog) {
+    const s = W.src(c.src); if (!s || s.kind === 'image') return null;
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.url;
+    await new Promise((r, j) => { v.onloadeddata = r; v.onerror = j; setTimeout(r, 6000); });
+    const cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; const g = cv.getContext('2d', { willReadFrequently: true });
+    const t0 = c.in, t1 = c.out, n = Math.max(2, Math.round((t1 - t0) * 10)); let prev = null; const tx = [0], ty = [0]; const R = 6;
+    for (let i = 0; i <= n; i++) {
+      const t = Math.min(t1 - .02, t0 + i / 10); await new Promise(r => { const d = () => { v.removeEventListener('seeked', d); r(); }; v.addEventListener('seeked', d); v.currentTime = t; setTimeout(d, 800); });
+      g.drawImage(v, 0, 0, GW, GH); const px = g.getImageData(0, 0, GW, GH).data; const Y = new Float32Array(GW * GH); for (let k = 0; k < GW * GH; k++) Y[k] = px[k * 4] * .3 + px[k * 4 + 1] * .59 + px[k * 4 + 2] * .11;
+      if (prev) { let best = 1e18, bx = 0, by = 0; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { let sum = 0; for (let y = R + 2; y < GH - R - 2; y += 2) { const o = y * GW, o2 = (y + dy) * GW + dx; for (let x = R + 2; x < GW - R - 2; x += 2) sum += Math.abs(Y[o + x] - prev[o2 + x]); } if (sum < best) { best = sum; bx = dx; by = dy; } }
+        tx.push(tx[tx.length - 1] + bx); ty.push(ty[ty.length - 1] + by); }
+      prev = Y; if (prog) prog(i / n);
+    }
+    v.removeAttribute('src'); v.load();
+    const win = [0, 4, 9, 18][lvl], sm = a => a.map((_, i) => { let s2 = 0, k = 0; for (let j = Math.max(0, i - win); j <= Math.min(a.length - 1, i + win); j++) { s2 += a[j]; k++; } return s2 / k; });
+    const sx = sm(tx), sy = sm(ty); const P = []; for (let i = 0; i < tx.length; i++) P[Math.round((t0 + i / 10) * 10)] = [(tx[i] - sx[i]) / GW, (ty[i] - sy[i]) / GH].map(x => Math.round(x * 1e4) / 1e4);
+    return P;
+  }
+  const T = W.TOOLS; T.clip.splice(2, 0, ['stab', 'ثبات الفيديو', 'spark', 'a']); W.renderTools(); Object.assign(W.EN, { 'ثبات الفيديو': 'Stabilize' });
+  const prev = W.panel;
+  W.panel = async (name, it) => {
+    if (name !== 'stab') return prev(name, it);
+    const c = S.sel && S.clips.find(x => x.id === S.sel.id); if (!c) return; const s = W.src(c.src); if (!s || s.kind === 'image') { W.toast && W.toast(tr('الثبات للفيديو بس', 'Video clips only')); return; }
+    const body = msg => '<p class="note" style="margin-top:0">' + tr('بيحلل حركة الكاميرا ويلغي الرعشة، وبيعمل زووم بسيط عشان الحواف متبانش.', 'Analyses camera motion, removes shake and zooms slightly to hide the edges.') + '</p>' + W.chips('lv', [['0', tr('مقفول', 'Off')], ['1', tr('خفيف', 'Light')], ['2', tr('متوسط', 'Medium')], ['3', tr('قوي', 'Strong')]], String(c.stab || 0)) + '<div class="note" data-st>' + (msg || '') + '</div>';
+    W.openSheet(tr('ثبات الفيديو', 'Stabilize'), body(), b => W.wire(b, async (t, n, v) => { if (t !== 'chip' || n !== 'lv') return; const lv = +v; W.hist(); if (!lv) { c.stab = 0; c.stabP = null; b.innerHTML = body(); W.seek(S.t); return; }
+      b.innerHTML = body(tr('بيحلل… 0%', 'Analysing… 0%')); const st = () => b.querySelector('[data-st]');
+      try { const P = await analyze(c, lv, q => { const e = st(); if (e) e.textContent = tr('بيحلل… ', 'Analysing… ') + Math.round(q * 100) + '%'; }); if (P) { c.stab = lv; c.stabP = P; } b.innerHTML = body(tr('تمام ✓', 'Done ✓')); } catch (e) { b.innerHTML = body(tr('محصلش تحليل، جرّب تاني', 'Analysis failed, try again')); }
+      W.seek(S.t); }));
+  };
+})();
+
+/* ---------- GIPHY stickers (animated, transparent) ---------- */
+(() => {
+  const W = window.WATY; if (!W || !W.L) return; const S = W.S, L = W.L, tr = (a, e) => W.LANG === 'en' ? e : a;
+  const C = {}; // url -> {frames:[{b,d}], tot, img}
+  function load(url) { if (C[url]) return C[url]; const e = C[url] = { frames: [], tot: 0, img: null };
+    (async () => { try { const r = await fetch(url); const buf = await r.arrayBuffer(); const type = /\.webp/.test(url) ? 'image/webp' : 'image/gif';
+        if (window.ImageDecoder) { const dec = new ImageDecoder({ data: buf, type }); await dec.tracks.ready; const n = dec.tracks.selectedTrack.frameCount; for (let i = 0; i < n; i++) { const { image } = await dec.decode({ frameIndex: i }); const d = (image.duration || 100000) / 1e6; const b = await createImageBitmap(image); image.close(); e.frames.push({ b, d: Math.max(.02, d) }); e.tot += Math.max(.02, d); } W.need && W.need(); return; }
+        const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { e.img = im; W.need && W.need(); }; im.src = URL.createObjectURL(new Blob([buf], { type })); } catch (er) { console.warn('gif', er); } })(); return e; }
+  function frameAt(l, t) { const e = load(l.gif); if (e.frames.length) { let x = ((t - l.start) % e.tot + e.tot) % e.tot; for (const f of e.frames) { if (x < f.d) return f.b; x -= f.d; } return e.frames[0].b; } return e.img; }
+  const base = L.RENDER.logo; L.RENDER.logo = (ctx, l, Wd, Hd, t, box) => { if (!l.gif) return base(ctx, l, Wd, Hd, t, box);
+    const im = frameAt(l, t); const lt = t - l.start, p = Math.min(1, Math.max(0, lt / .4)), out = Math.min(1, Math.max(0, (l.dur - lt) / .3)); const S0 = Wd * l.size * l.scale; let w = S0, h = S0;
+    if (im) { const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight; const r = iw / ih; if (r > 1) h = S0 / r; else w = S0 * r; }
+    ctx.save(); ctx.translate(l.x * Wd, l.y * Hd); ctx.rotate(l.rot || 0); ctx.globalAlpha *= out * (l.op ?? 1); const s = l.style === 'none' ? 1 : (p < 1 ? 1 + 2.7 * Math.pow(p - 1, 3) + 1.7 * Math.pow(p - 1, 2) : 1); ctx.scale(s, s);
+    if (im) ctx.drawImage(im, -w / 2, -h / 2, w, h); else { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.setLineDash([6, 6]); ctx.strokeRect(-w / 2, -h / 2, w, h); }
+    ctx.restore(); if (box) box.push({ id: l.id, cx: l.x * Wd, cy: l.y * Hd, w, h, rot: l.rot || 0 }); };
+  const KEY = 'waty.giphy'; const getK = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  function sheet() {
+    const k = getK(); let q = '';
+    const head = () => k ? '<div class="row2"><input class="inp" data-q placeholder="' + tr('ابحث: wow, fire, love, ضحك…', 'Search: wow, fire, love…') + '"><button class="btn" data-go>' + tr('بحث', 'Search') + '</button></div><div class="chips" data-n="tr">' + ['trending', 'wow', 'fire', 'love', 'subscribe', 'arrow', 'like', 'laugh', 'money', 'party'].map(x => '<button class="chip" data-v="' + x + '">' + x + '</button>').join('') + '</div><div class="gph" data-res></div><p class="note">Powered by GIPHY</p>'
+      : '<p class="note" style="margin-top:0">' + tr('عشان ستيكرز جيفي تشتغل محتاج مفتاح API مجاني من developers.giphy.com (اعمل App نوعه API وانسخ المفتاح). بيتحفظ على الجهاز بس.', 'GIPHY needs a free API key from developers.giphy.com (create an API app and copy the key). It stays on this device.') + '</p><input class="inp" data-k placeholder="API key"><div style="height:8px"></div><button class="btn" data-save>' + tr('حفظ', 'Save') + '</button>';
+    W.openSheet(tr('ستيكرز GIPHY', 'GIPHY stickers'), head(), b => {
+      const res = () => b.querySelector('[data-res]');
+      const search = async term => { const el = res(); if (!el) return; el.innerHTML = '<p class="note">…</p>'; try { const u = term === 'trending' ? 'https://api.giphy.com/v1/stickers/trending?limit=30&rating=g&api_key=' + encodeURIComponent(k) : 'https://api.giphy.com/v1/stickers/search?limit=30&rating=g&lang=' + (W.LANG === 'en' ? 'en' : 'ar') + '&api_key=' + encodeURIComponent(k) + '&q=' + encodeURIComponent(term); const j = await (await fetch(u)).json();
+          if (!j.data) { el.innerHTML = '<p class="note">' + tr('المفتاح غلط أو مفيش نت', 'Bad key or no connection') + '</p>'; return; }
+          el.innerHTML = j.data.map(d => { const im = d.images || {}; const pv = (im.fixed_width_small || im.fixed_width || {}).webp || (im.fixed_width || {}).url; const full = (im.fixed_width || {}).webp || (im.fixed_width || {}).url; return pv ? '<button class="gp" data-u="' + W.esc(full) + '"><img loading="lazy" src="' + W.esc(pv) + '"></button>' : ''; }).join('') || '<p class="note">' + tr('مفيش نتايج', 'No results') + '</p>'; } catch (e) { el.innerHTML = '<p class="note">' + tr('مفيش نت', 'No connection') + '</p>'; } };
+      if (k) search('trending');
+      b.addEventListener('click', e => { if (e.target.closest('[data-save]')) { const v = (b.querySelector('[data-k]').value || '').trim(); if (v) { try { localStorage.setItem(KEY, v); } catch (er) {} sheet(); } return; }
+        if (e.target.closest('[data-go]')) { q = b.querySelector('[data-q]').value.trim(); if (q) search(q); return; }
+        const c = e.target.closest('[data-n=tr] .chip'); if (c) { search(c.dataset.v); return; }
+        const g = e.target.closest('.gp'); if (g) { W.edit(() => { const l = L.newLayer('logo', { gif: g.dataset.u, key: 'gif', style: 'pop', size: .35, y: .45, text: 'GIF', anim: { in: 'none', out: 'none', loop: 'none' } }); L.addLayer ? L.addLayer(l) : S.layers.push(l); S.sel = { k: 'l', id: l.id }; }); load(g.dataset.u); W.closeSheet(); W.renderAll(); } });
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-q]')) { q = e.target.value.trim(); if (q) search(q); } });
+    });
+  }
+  const prev = W.panel; W.panel = async (name, it) => name === 'giphy' ? sheet() : prev(name, it);
+  const T = W.TOOLS; T.none.splice(T.none.findIndex(x => x[0] === 'badges') + 1, 0, ['giphy', 'ستيكرز GIPHY', 'spark', 'a']); W.renderTools();
+  Object.assign(W.EN, { 'ستيكرز GIPHY': 'GIPHY stickers' });
+  const css = document.createElement('style'); css.textContent = '.gph{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}.gp{padding:0;border:0;border-radius:10px;background:repeating-conic-gradient(#2a2340 0 25%,#1e1a30 0 50%) 0 0/16px 16px;aspect-ratio:1;overflow:hidden}.gp img{width:100%;height:100%;object-fit:contain}'; document.head.appendChild(css);
+})();
+
+/* ---------- AI background removal (MediaPipe selfie segmentation, loaded on first use) ---------- */
+(() => {
+  const W = window.WATY; if (!W) return; let seg = null, loading = null, failed = false; const out = document.createElement('canvas'), tmp = document.createElement('canvas');
+  const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  function boot() { if (loading || failed) return; loading = (async () => { try { const v = await import(CDN + '/vision_bundle.mjs'); const fs = await v.FilesetResolver.forVisionTasks(CDN + '/wasm');
+        seg = await v.ImageSegmenter.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite', delegate: 'GPU' }, runningMode: 'VIDEO', outputConfidenceMasks: true }); W.need && W.need(); }
+      catch (e) { console.warn('seg', e); failed = true; W.toast && W.toast(W.LANG === 'en' ? 'AI background removal needs internet the first time' : 'شيل الخلفية بالذكاء الاصطناعي محتاج نت أول مرة'); } })(); }
+  let lastTs = 0;
+  W.seg = (m) => { if (!seg) { boot(); return null; } const [img, iw, ih] = m; const mx = 256, r = Math.min(1, mx / Math.max(iw, ih)); const cw = Math.round(iw * r), ch = Math.round(ih * r);
+    tmp.width = cw; tmp.height = ch; const tg = tmp.getContext('2d', { willReadFrequently: true }); tg.drawImage(img, 0, 0, cw, ch);
+    let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts; let res; try { res = seg.segmentForVideo(tmp, ts); } catch (e) { return null; }
+    const mk = res.confidenceMasks && res.confidenceMasks[0]; if (!mk) return null; const a = mk.getAsFloat32Array(); const d = tg.getImageData(0, 0, cw, ch), px = d.data;
+    for (let i = 0, j = 3; i < a.length; i++, j += 4) { const q = Math.min(1, Math.max(0, (a[i] - .35) / .3)); px[j] = px[j] * q; } try { res.close && res.close(); } catch (e) {}
+    tg.putImageData(d, 0, 0); out.width = cw; out.height = ch; const og = out.getContext('2d'); og.clearRect(0, 0, cw, ch); og.drawImage(tmp, 0, 0); return out; };
 })();
